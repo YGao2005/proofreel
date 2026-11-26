@@ -2,6 +2,7 @@ const TOKEN = document.querySelector('meta[name="inbox-token"]').content;
 const NS = "http://www.w3.org/2000/svg";
 const ICONS = { check: "M5 12.5l4.5 4.5L19 7.5", x: "M6.5 6.5l11 11M17.5 6.5l-11 11", back: "M15 5l-7 7 7 7", next: "M5 12h14M13 6l6 6-6 6", note: "M4 5h16v11H10l-4 4v-4H4zM12 8.5v4M10 10.5h4" };
 const VERDICT = { works: ["Works", "ok"], problem: ["Problem", "bad"], shown: ["No checks", ""] };
+const PLAN = ["Plan", "accent"];
 const DECIDED = { approve: ["Approved", "ok"], approve_next: ["Approved, next mission", "ok"], needs_work: ["Needs work", "bad"], reject: ["Rejected", ""] };
 const COMPOSE = {
   next: ["Next mission for this session", "Add an Import button that reads the same format.", "Approve and send", "approve_next", true],
@@ -36,7 +37,8 @@ const place = i => [i.repo && i.branch ? `${i.repo}/${i.branch}` : i.repo, i.pr 
 const holding = i => i.decision && !i.picked && Date.now() / 1000 < i.decision.at + i.hold;
 const delivery = i => i.picked ? [`Picked up by ${i.from || "the agent"} at ${clock(i.picked.at)}`, "ok"] : holding(i) ? ["Sending…", "warn"] : ["Not picked up yet", "warn"];
 
-let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selected = null, mode = null;
+let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selected = null, mode = null, frame = null;
+const drafts = {};
 const shown = () => view === "waiting" ? list.filter(i => !i.decision) : list.filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
 const stateOf = i => i ? `${i.id} ${!!i.decision} ${!!i.picked} ${holding(i)}` : "";
 const current = () => shown().find(i => i.id === selected);
@@ -52,7 +54,7 @@ function renderQueue() {
     onclick: () => select(i.id) }, (i.from || "?")[0].toUpperCase(), h("span", { class: `dot ${i.decision ? delivery(i)[1] : (VERDICT[i.verdict] || [])[1] || ""}` }))));
   if (!rows.length) { queueEl.replaceChildren(h("p", { class: "none", text: view === "waiting" ? "Nothing waits for you." : "No decisions sent yet." })); return; }
   queueEl.replaceChildren(...rows.map(i => {
-    const [label, css] = i.decision ? DECIDED[i.decision.verdict] : VERDICT[i.verdict] || [];
+    const [label, css] = i.decision ? DECIDED[i.decision.verdict] : i.kind === "plan" ? PLAN : VERDICT[i.verdict] || [];
     const state = i.decision ? delivery(i) : null;
     return h("button", { type: "button", class: "row", "aria-current": String(i.id === selected), onclick: () => select(i.id) },
       h("span", { class: "title", text: i.title, title: i.title }), label ? h("span", { class: `chip ${css}`, text: label }) : null,
@@ -75,19 +77,41 @@ function renderItem() {
   renderQueue();
   renderBar(i);
   mainEl.replaceChildren();
+  frame = null;
   if (!i) {
     mainEl.append(h("div", { class: "empty-pane" }, h("h1", { text: view === "waiting" ? "Nothing waits for you" : "No decisions sent yet" }),
       view === "waiting" ? h("p", {}, "An agent adds a proof with ", h("code", { text: "proofreel inbox add" }), ". It shows here.") : null));
     return;
   }
-  mainEl.append(h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: i.url, title: `Review page: ${i.title}` }));
+  const box = h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: i.url, title: `${i.kind === "plan" ? "Plan" : "Review page"}: ${i.title}` });
+  mainEl.append(box);
+  frame = i.kind === "plan" ? { win: box.contentWindow, id: i.id, told: "" } : null;
 }
+
+// A plan page runs in a sandboxed frame without the token: it sends its answers here, and this page saves them.
+const tellPlan = i => {
+  frame.told = JSON.stringify(i.answers || {});
+  frame.win.postMessage({ proofreel: "plan", op: "answers", answers: i.answers || {}, drafts: drafts[i.id] || {} }, "*");
+};
+addEventListener("message", async ev => {
+  const m = ev.data, i = frame && list.find(x => x.id === frame.id);
+  if (!i || ev.source !== frame.win || m?.proofreel !== "plan") return;
+  if (m.op === "hello") tellPlan(i);
+  else if (m.op === "draft") { const d = drafts[i.id] ||= {}; if (m.text == null) delete d[m.key]; else d[m.key] = String(m.text); }
+  else if (m.op === "set") {
+    const answer = await post("/answer", { id: i.id, key: m.key, patch: m.patch });
+    const body = await answer.json().catch(() => ({}));
+    ev.source.postMessage({ proofreel: "plan", op: "saved", n: m.n, error: answer.ok ? null : body.error || "Not saved. Try again." }, "*");
+    await refresh();
+  }
+});
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Inbox-Token": TOKEN }, body: JSON.stringify(body) });
 
 function renderBar(i) {
   barEl.replaceChildren(h("button", { type: "button", class: "btn tool back", "aria-label": "Back to the queue", onclick: () => showScreen("list") }, icon("back"), "Queue"));
   if (!i) { barEl.append(h("div", { class: "who" }, h("b", { text: "Review inbox" }))); return; }
   const sep = wide => h("span", { class: `sep${wide ? " wide" : ""}`, text: "·" });
-  barEl.append(h("div", { class: "who" }, h("span", { text: i.from || "An agent" }), i.repo ? [sep(true), h("span", { class: "mono fold wide", text: place(i) })] : null,
+  barEl.append(h("div", { class: "who" }, i.kind === "plan" ? h("span", { class: `chip ${PLAN[1]}`, text: PLAN[0] }) : null, h("span", { text: i.from || "An agent" }), i.repo ? [sep(true), h("span", { class: "mono fold wide", text: place(i) })] : null,
     !i.decision ? [sep(), h("span", { text: `waiting ${waited(i.added)}` })] : null));
   if (i.decision) {
     const [label, css] = DECIDED[i.decision.verdict], [state] = delivery(i);
@@ -105,7 +129,7 @@ function renderBar(i) {
     h("button", { type: "button", class: "btn", "aria-pressed": String(mode === "next"), "aria-label": "Approve and give a next mission", title: "Approve, then a next mission (Shift A)", onclick: () => press("next") }, icon("next"), label("Approve + next")),
     h("button", { type: "button", class: "btn primary", "aria-label": "Approve", title: i.on_approve ? `Then: ${i.on_approve}` : "Approve (A)", onclick: () => send(i, "approve") }, icon("check"), label("Approve"), h("kbd", { text: "A" }))));
   if (!mode) return;
-  const [title, hint, button, verdict, required] = COMPOSE[mode];
+  const [title, hint, button, verdict] = COMPOSE[mode], required = COMPOSE[mode][4] && !(mode === "work" && i.kind === "plan");
   const box = h("textarea", { id: "decide-box", placeholder: hint, rows: "3" }), error = h("p", { class: "error", role: "alert" });
   const go = h("button", { type: "button", class: `btn ${mode === "reject" ? "" : "primary"}`, text: button, disabled: required });
   box.addEventListener("input", () => { go.disabled = required && !box.value.trim(); });
@@ -118,12 +142,13 @@ function renderBar(i) {
 }
 
 async function send(i, verdict, text = "", error = null) {
-  const answer = await fetch("/decide", { method: "POST", headers: { "Content-Type": "application/json", "X-Inbox-Token": TOKEN }, body: JSON.stringify({ id: i.id, verdict, text }) });
+  const answer = await post("/decide", { id: i.id, verdict, text, notes: drafts[i.id] || {} });
   if (!answer.ok) {
     const message = (await answer.json().catch(() => ({}))).error || "The decision was not sent.";
-    if (error) error.textContent = message; else el("#live").textContent = message;
+    if (error) error.textContent = message; else toast(message);
     return;
   }
+  delete drafts[i.id];
   mode = null;
   const sent = await answer.json();
   await refresh();
@@ -140,7 +165,7 @@ function toast(text, i) {
 }
 
 async function undo(i) {
-  const answer = await fetch("/undo", { method: "POST", headers: { "Content-Type": "application/json", "X-Inbox-Token": TOKEN }, body: JSON.stringify({ id: i.id }) });
+  const answer = await post("/undo", { id: i.id });
   const body = await answer.json().catch(() => ({}));
   el(".toast")?.remove();
   if (!answer.ok) { toast(body.error || "The decision was not taken back."); return; }
@@ -155,6 +180,8 @@ async function refresh() {
   if (text !== seen) { seen = text; list = JSON.parse(text); }
   if (!current()) selected = (shown()[0] || {}).id;
   if (stateOf(current()) !== drawn) renderItem(); else renderQueue();
+  const i = current();
+  if (frame && i?.id === frame.id && frame.told && JSON.stringify(i.answers || {}) !== frame.told) tellPlan(i);
 }
 
 document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => { view = b.dataset.view; selected = (shown()[0] || {}).id; mode = null; renderItem(); }));

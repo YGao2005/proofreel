@@ -1,7 +1,8 @@
 """The review inbox: one local queue of review pages, and the way a decision gets back to the agent.
 
-An item is one JSON file in ~/.proofreel/inbox. `add` queues a page. The person decides in the inbox page, which
-a small server on 127.0.0.1 shows. `wait` and `check` read the decision from the file, so they need no server.
+An item is one JSON file in ~/.proofreel/inbox. `add` queues a proof page or a plan (docs/plans.md). The person
+decides in the inbox page, which a small server on 127.0.0.1 shows. `wait` and `check` read the decision from the file,
+so they need no server.
 """
 
 import hmac
@@ -22,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import HOME, Problem, page, session
+from . import HOME, Problem, page, plan, session
 
 FOLDER = HOME / "inbox"
 PORT = 8790
@@ -91,16 +92,29 @@ def title_of(file):
 
 
 def add(target, title=None, from_="", pr=None, on_approve=""):
-    """Queue a review page (a review folder, or an HTML file). Returns the item."""
+    """Queue a review page (a review folder, or an HTML file) or a plan (a folder with machine.json). Returns the item."""
     file = Path(target).resolve()
+    if plan.is_plan(file):
+        title = title or plan.load(file)["title"]
+        id = new_id(title)
+        return enqueue({"id": id, "kind": "plan", "title": title, "page": str(keep_plan(file, id)), "source": str(file),
+                        "verdict": None, "answers": {}}, from_, pr, on_approve)
     file = file / "index.html" if file.is_dir() else file
     if not file.is_file():
-        raise Problem(f"{target} is not a review folder or an HTML page.")
+        raise Problem(f"{target} is not a review folder, a plan folder, or an HTML page.")
     title = title or title_of(file)
+    id = new_id(title)
+    return enqueue({"id": id, "title": title, "page": str(keep(file, id)), "source": str(file),
+                    "verdict": verdict_of(file.parent)}, from_, pr, on_approve)
+
+
+def new_id(title):
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "item"
-    id = f"{slug}-{secrets.token_hex(2)}"
-    item = {"id": id, "title": title, "page": str(keep(file, id)), "source": str(file), "from": from_, "pr": pr,
-            "commit": session.revision(), "on_approve": on_approve, "verdict": verdict_of(file.parent),
+    return f"{slug}-{secrets.token_hex(2)}"
+
+
+def enqueue(item, from_, pr, on_approve):
+    item = {**item, "from": from_, "pr": pr, "commit": session.revision(), "on_approve": on_approve,
             "added": int(time.time()), **here()}
     save(item)
     return item
@@ -116,6 +130,21 @@ def keep(file, id):
     return copy / file.name
 
 
+def keep_plan(folder, id):
+    """A copy of the plan's files in the inbox, and its page built from the copy."""
+    copy = FOLDER / "pages" / id
+    copy.mkdir(parents=True)
+    for name in plan.FILES:
+        if (folder / name).is_file():
+            shutil.copy(folder / name, copy / name)
+    page.atomic(copy / "index.html", plan.page(copy, "inbox"))
+    return copy / "index.html"
+
+
+def machine_of(item):
+    return plan.load(Path(item["page"]).parent)
+
+
 def message(item, verdict, text):
     """What the agent reads."""
     match verdict:
@@ -125,16 +154,45 @@ def message(item, verdict, text):
         case _: return f"Rejected: {text or 'no reason given'}. Close the branch."
 
 
-def decide(id, verdict, text=""):
-    """Record the decision of the person. Returns the item. Problem when it is not valid or already made."""
+def decide(id, verdict, text="", notes=None):
+    """Record the decision of the person. Returns the item. Problem when it is not valid or already made.
+    notes: for a plan, the note texts that the person typed and did not save, saved with the decision."""
     item, text = load(id), text.strip()
     if verdict not in VERDICTS:
         raise Problem(f"Unknown decision {verdict}.")
     if item.get("decision"):
         raise Problem(f"{id} has a decision already.")
+    if item.get("kind") == "plan":
+        return decide_plan(item, verdict, text, notes or {})
     if verdict in ("approve_next", "needs_work") and not text:
         raise Problem("This decision needs a text.")
     item = {**item, "decision": {"verdict": verdict, "text": message(item, verdict, text), "at": round(time.time(), 3)}}
+    save(item)
+    return item
+
+
+def decide_plan(item, verdict, text, notes):
+    machine, answers = machine_of(item), item.get("answers", {})
+    for key, note in notes.items():
+        answers = plan.answer(machine, answers, key, {"note": note})
+    if verdict.startswith("approve") and (calls := plan.open_calls(machine, answers)):
+        raise Problem(f"Answer the calls first: {'; '.join(d['question'] for d in calls)}")
+    if (verdict == "approve_next" and not text) or (verdict == "needs_work" and not text and not plan.answered(answers)):
+        raise Problem("This decision needs a text.")
+    item = {**item, "answers": answers, "decision": {
+        "verdict": verdict, "text": plan.message(item, machine, answers, verdict, text), "at": round(time.time(), 3)}}
+    save(item)
+    return item
+
+
+def answer(id, key, patch):
+    """Save one answer of the person on a plan that waits. Returns the item."""
+    item = load(id)
+    if item.get("kind") != "plan":
+        raise Problem(f"{id} is not a plan.")
+    if item.get("decision"):
+        raise Problem("This plan has a decision. Undo it to change an answer.")
+    item = {**item, "answers": plan.answer(machine_of(item), item.get("answers", {}), key, patch)}
     save(item)
     return item
 
@@ -182,7 +240,7 @@ def check(only_here=False):
 
 def listing():
     return [f"{i['id']}  {'picked up' if i.get('picked') else 'decided' if i.get('decision') else 'waiting'}  "
-            f"{i['title']}  {i['from']}" for i in items()]
+            f"{'plan: ' if i.get('kind') == 'plan' else ''}{i['title']}  {i['from']}" for i in items()]
 
 
 def hosts():
@@ -309,7 +367,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
-        if not self.local() or self.path not in ("/decide", "/undo"):
+        if not self.local() or self.path not in ("/decide", "/undo", "/answer"):
             return self.send(404, "Not found.")
         if not self.origin_ok() or not hmac.compare_digest(self.headers.get("X-Inbox-Token", ""), self.server.secret):
             return self.reply(403, {"error": "Not allowed."})
@@ -317,7 +375,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", ""))
             body = json.loads(self.rfile.read(size)) if 0 < size <= MAX_BODY else {}
             with self.server.lock:
-                item = undo(body["id"]) if self.path == "/undo" else decide(body["id"], body["verdict"], str(body.get("text", "")))
+                match self.path:
+                    case "/undo": item = undo(body["id"])
+                    case "/answer": item = answer(body["id"], str(body["key"]), dict(body["patch"]))
+                    case _: item = decide(body["id"], body["verdict"], str(body.get("text", "")), dict(body.get("notes") or {}))
         except (ValueError, KeyError, TypeError):
             return self.reply(400, {"error": "Bad request."})
         except Problem as problem:

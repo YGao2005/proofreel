@@ -48,9 +48,10 @@
   render <session> [--plain] [--width W]                Make the video and page of a session again. A session is
                                                         its folder or its name in the sessions folder.
   publish <session> --out <dir>                         Add a run to a review folder: one page, every run, one URL.
-  inbox add <page or review folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]
-                                                        Queue a review page in the local review inbox
-                                                        (http://127.0.0.1:8790); prints the item id.
+  inbox add <page, review folder, or plan folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]
+                                                        Queue a review page, or a plan (a folder with machine.json),
+                                                        in the local review inbox (http://127.0.0.1:8790); prints
+                                                        the item id.
   inbox wait <id> [--timeout S] | check [--here] | list | serve [--also HOST]... | stop
                                                         `wait` blocks until the person decides, then prints the
                                                         decision (exit 2 on timeout). `check` prints decisions not
@@ -300,7 +301,7 @@ def published(page, files, runs, new):
 def inbox_command(a):
     from . import inbox
     if a.action in ("add", "wait") and not a.target:
-        raise Problem(f"inbox {a.action} needs {'a review folder or HTML page' if a.action == 'add' else 'an item id'}.")
+        raise Problem(f"inbox {a.action} needs {'a review folder, plan folder, or HTML page' if a.action == 'add' else 'an item id'}.")
     match a.action:
         case "add":
             item = inbox.add(a.target, a.title, a.source, a.pr, a.on_approve)
@@ -466,7 +467,7 @@ def parser():
     s.add_argument("--out", required=True, help="the review folder; keep it the same for every run of this journey")
     s = sub.add_parser("inbox", help="the review inbox: queue a page, wait for the person's decision")
     s.add_argument("action", nargs="?", default="list", choices=["add", "wait", "check", "list", "serve", "stop"])
-    s.add_argument("target", nargs="?", help="add: the review folder or HTML page; wait: the item id")
+    s.add_argument("target", nargs="?", help="add: the review folder, HTML page, or plan folder; wait: the item id")
     s.add_argument("--title")
     s.add_argument("--from", dest="source", default="", help="your session or agent name")
     s.add_argument("--pr", type=int)
