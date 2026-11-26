@@ -1,0 +1,31 @@
+{
+  "id": "export",
+  "title": "Export a report",
+  "states": [
+    { "id": "report", "label": "Report", "kind": "compound", "status": "exists", "surfaces": ["desktop"], "sees": "The report area of the app." },
+    { "id": "report-page", "label": "Report page", "kind": "atomic", "status": "exists", "parent": "report", "surfaces": ["desktop"], "sees": "A report with a table and a chart." },
+    { "id": "export-menu", "label": "Export menu", "kind": "atomic", "status": "new", "parent": "report", "surfaces": ["desktop"], "sees": "A menu lists the file formats." },
+    { "id": "exporting", "label": "Exporting", "kind": "atomic", "status": "new", "parent": "report", "surfaces": ["desktop"], "sees": "A bar shows the progress of the export." },
+    { "id": "done", "label": "Saved", "kind": "atomic", "status": "new", "parent": "report", "surfaces": ["desktop"], "sees": "A message names the file and offers to show it." },
+    { "id": "failed", "label": "Export failed", "kind": "atomic", "status": "new", "parent": "report", "anchor": "exporting", "edge": true, "surfaces": ["alert"], "sees": "An alert says why the export stopped." }
+  ],
+  "transitions": [
+    { "from": "report-page", "to": "export-menu", "event": "Export", "by": "user" },
+    { "from": "export-menu", "to": "exporting", "event": "PDF", "by": "user" },
+    { "from": "exporting", "to": "done", "event": "file written", "by": "system" },
+    { "from": "exporting", "to": "failed", "event": "disk full", "by": "system" },
+    { "from": "failed", "to": "report-page", "event": "OK", "by": "user" }
+  ],
+  "main": [{ "id": "report-page" }, { "id": "export-menu", "via": "Export" }, { "id": "exporting", "via": "PDF" }, { "id": "done", "via": "file written" }],
+  "phases": [{ "label": "Export", "main": ["report-page", "export-menu", "exporting", "done"] }],
+  "flows": [
+    { "id": "f-export", "title": "Export as PDF", "why": "The main path works.", "steps": ["report-page", "export-menu", "exporting", "done"] },
+    { "id": "f-full", "title": "The disk is full", "why": "A failed export says why.", "steps": ["report-page", "export-menu", "exporting", "failed", "report-page"] }
+  ],
+  "decisions": [
+    { "id": "d-formats", "question": "Which formats can the person export?", "kind": "rule", "lead": true, "options": ["PDF only", "PDF and CSV", "PDF, CSV and XLSX"], "pick": "PDF and CSV", "why": "CSV covers spreadsheets with no new library.", "state_ids": ["export-menu"] },
+    { "id": "d-keep", "question": "Does the app keep a copy of each export?", "kind": "data", "lead": true, "options": ["No copy", "A copy for 30 days"], "pick": "No copy", "why": "Nothing new to store or delete.", "state_ids": ["done"] },
+    { "id": "d-button", "question": "What does the button say?", "kind": "words", "options": ["Export", "Download"], "pick": "Export", "why": "It matches the menu.", "state_ids": ["report-page"] },
+    { "id": "d-where", "question": "Where does the file go?", "kind": "where", "options": ["The Downloads folder", "Ask each time"], "pick": 0, "why": "One less dialog.", "state_ids": ["done"] }
+  ]
+}

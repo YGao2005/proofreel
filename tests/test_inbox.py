@@ -244,3 +244,106 @@ def test_a_review_page_in_the_inbox_can_go_full_screen(box, running, browser):
         while web.call("Runtime.evaluate", expression=shown, returnByValue=True)["result"]["value"] != "IFRAME":
             assert time.time() < deadline, "The review page did not go full screen."
             time.sleep(0.1)
+
+
+PLAN = Path(__file__).parent / "fixtures" / "plan-export"
+
+
+def test_a_plan_folder_is_added_as_a_plan_with_its_page_built_for_the_inbox(box):
+    item = inbox.add(PLAN, from_="agent-1", on_approve="build it")
+    assert (item["kind"], item["title"], item["answers"], item["verdict"]) == ("plan", "Export a report", {}, None)
+    kept = Path(item["page"]).parent
+    assert sorted(p.name for p in kept.iterdir()) == ["decisions.js", "index.html", "machine.json", "screens.js"]
+    built = Path(item["page"]).read_text()
+    assert '<meta name="proofreel-store" content="inbox">' in built and '"d-formats"' in built and "/*APP*/" not in built
+    assert "plan: Export a report" in inbox.listing()[0]
+
+
+def test_a_plan_without_a_machine_the_page_can_draw_is_a_problem(box):
+    (box / "bad").mkdir()
+    (box / "bad" / "machine.json").write_text('{"id": "x", "title": "X"}')
+    with pytest.raises(Problem, match="has no states"):
+        inbox.add(box / "bad")
+
+
+def test_an_answer_saves_on_the_item_and_only_for_what_the_plan_has(box):
+    item = inbox.add(PLAN)
+    inbox.answer(item["id"], "d-formats", {"choice": 2})
+    inbox.answer(item["id"], "d-formats", {"note": "  XLSX is the ask.  "})
+    doc = inbox.load(item["id"])["answers"]["d-formats"]
+    assert (doc["choice"], doc["note"]) == (2, "XLSX is the ask.") and doc["at"] > 0
+    for key, patch in (("d-nothing", {"note": "x"}), ("s-nothing", {"note": "x"}), ("d-formats", {"choice": 3}),
+                       ("d-formats", {"choice": True}), ("s-done", {"choice": 0}), ("review", {"verdict": "approve"})):
+        with pytest.raises(Problem):
+            inbox.answer(item["id"], key, patch)
+    inbox.decide(item["id"], "reject")
+    with pytest.raises(Problem, match="Undo it"):
+        inbox.answer(item["id"], "s-done", {"note": "late"})
+    with pytest.raises(Problem, match="not a plan"):
+        inbox.answer(queued(box)["id"], "review", {"note": "x"})
+
+
+def test_approve_needs_every_call_and_the_agent_reads_the_answers(box):
+    item = inbox.add(PLAN, on_approve="build it")
+    inbox.answer(item["id"], "d-formats", {"choice": 2})
+    with pytest.raises(Problem, match="Answer the calls first: Does the app keep a copy"):
+        inbox.decide(item["id"], "approve")
+    inbox.answer(item["id"], "d-keep", {"choice": 0})
+    inbox.answer(item["id"], "d-button", {"choice": 1})
+    inbox.answer(item["id"], "s-done", {"note": "Show the\nfile size."})
+    assert inbox.decide(item["id"], "approve")["decision"]["text"] == (
+        "Plan approved: Export a report. Calls: d-formats = PDF, CSV and XLSX (recommended: PDF and CSV); d-keep = No copy. "
+        "Changed: d-button = Download (recommended: Export). Notes: state done (Saved) \"Show the file size.\". "
+        "Recommended picks accepted for 1 others. Then: build it.")
+
+
+def test_needs_work_and_reject_on_a_plan(box):
+    item = inbox.add(PLAN)
+    with pytest.raises(Problem, match="needs a text"):
+        inbox.decide(item["id"], "needs_work")
+    inbox.answer(item["id"], "d-keep", {"note": "Ask legal first."})
+    assert inbox.decide(item["id"], "needs_work")["decision"]["text"] == (
+        "Plan needs work: Export a report. Calls: d-formats = open; d-keep = no pick. "
+        "Notes: d-keep \"Ask legal first.\". Recommended picks accepted for 2 others.")
+    assert inbox.decide(inbox.add(PLAN)["id"], "reject", "Not now.")["decision"]["text"] == (
+        "Plan rejected: Export a report. Not now. Do not build it.")
+
+
+def test_a_note_that_was_not_saved_goes_with_the_verdict(box, running):
+    item = inbox.add(PLAN)
+    inbox.answer(item["id"], "d-formats", {"choice": 1})
+    inbox.answer(item["id"], "d-keep", {"choice": 0})
+    body = json.dumps({"id": item["id"], "verdict": "approve", "notes": {"review": "Ship it behind a flag.", "d-keep": "Fine."}})
+    good = {"X-Inbox-Token": inbox.token(), "Origin": f"http://127.0.0.1:{running.server_port}"}
+    assert request(running, "POST", "/decide", body, **good)[0] == 200
+    decided = inbox.load(item["id"])
+    assert decided["answers"]["review"]["note"] == "Ship it behind a flag." and decided["answers"]["d-keep"]["choice"] == 0
+    assert 'Notes: d-keep "Fine."; plan "Ship it behind a flag."' in decided["decision"]["text"]
+    answer = json.dumps({"id": item["id"], "key": "s-done", "patch": {"note": "x"}})
+    assert request(running, "POST", "/answer", answer, **good)[0] == 409
+    assert request(running, "POST", "/answer", answer, **{**good, "X-Inbox-Token": "wrong"})[0] == 403
+
+
+def test_the_plan_page_saves_picks_and_an_unsaved_note_through_the_inbox(box, running, chrome):
+    item = inbox.add(PLAN)
+    inbox.answer(item["id"], "d-keep", {"choice": 0})
+    tab = chrome.new_page(viewport={"width": 1400, "height": 860})
+    tab.goto(f"http://127.0.0.1:{running.server_port}/")
+    plan = tab.frame_locator("iframe")
+    plan.locator("#loading").wait_for(state="detached")
+    plan.locator("#reviewb").click()
+    plan.locator("#go-open").click()
+    plan.locator('[data-opt="2"]').click()
+    deadline = time.time() + 5
+    while (inbox.load(item["id"])["answers"].get("d-formats") or {}).get("choice") != 2:
+        assert time.time() < deadline, "The pick did not reach the inbox."
+        time.sleep(0.05)
+    plan.locator("#reviewb").click()
+    plan.locator("#reviewb").click()
+    plan.locator('.notebox[data-key="review"] textarea').fill("Keep the menu short.")
+    tab.click("button[aria-label='Approve']")
+    tab.wait_for_selector(".toast")
+    decided = inbox.load(item["id"])
+    assert decided["answers"]["review"]["note"] == "Keep the menu short."
+    assert decided["decision"]["text"].startswith("Plan approved: Export a report. Calls: d-formats = PDF, CSV and XLSX")
+    tab.close()
