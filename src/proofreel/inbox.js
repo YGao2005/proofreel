@@ -89,14 +89,14 @@ function renderItem() {
 }
 
 // A plan page runs in a sandboxed frame without the token: it sends its answers here, and this page saves them.
-const tellPlan = i => {
+const tellPlan = (i, hello) => {
   frame.told = JSON.stringify(i.answers || {});
-  frame.win.postMessage({ proofreel: "plan", op: "answers", answers: i.answers || {}, drafts: drafts[i.id] || {} }, "*");
+  frame.win.postMessage({ proofreel: "plan", op: "answers", answers: i.answers || {}, drafts: hello ? drafts[i.id] || {} : null }, "*");
 };
 addEventListener("message", async ev => {
   const m = ev.data, i = frame && list.find(x => x.id === frame.id);
   if (!i || ev.source !== frame.win || m?.proofreel !== "plan") return;
-  if (m.op === "hello") tellPlan(i);
+  if (m.op === "hello") tellPlan(i, true);
   else if (m.op === "draft") { const d = drafts[i.id] ||= {}; if (m.text == null) delete d[m.key]; else d[m.key] = String(m.text); }
   else if (m.op === "set") {
     const answer = await post("/answer", { id: i.id, key: m.key, patch: m.patch });

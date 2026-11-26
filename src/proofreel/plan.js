@@ -75,7 +75,7 @@
       addEventListener("message", e => {
         const m = e.data;
         if (e.source !== parent || m?.proofreel !== "plan") return;
-        if (m.op === "answers") { drafts.clear(); for (const [k, v] of Object.entries(m.drafts || {})) drafts.set(k, v); fill(m.answers || {}); }
+        if (m.op === "answers") { if (m.drafts) { drafts.clear(); for (const [k, v] of Object.entries(m.drafts)) drafts.set(k, v); } fill(m.answers || {}); }
         if (m.op === "saved") { waiting.get(m.n)?.(m.error); waiting.delete(m.n); }
       });
       put = (k, body, patch) => new Promise(done => { waiting.set(++n, done); ask({ op: "set", key: k, patch, n }); }).then(error => { if (error) throw new Error(error); });
