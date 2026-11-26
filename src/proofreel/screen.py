@@ -190,7 +190,14 @@ def read_text(png):
     """The text lines in a screenshot: [{text, x, y, w, h, words: [{text, x, y, w, h}]}] in pixels, top to bottom."""
     helper = ocr_helper()
     if helper:
-        lines = json.loads(subprocess.run([*helper, str(png)], check=True, capture_output=True, text=True).stdout)
+        done = subprocess.run([*helper, str(png)], capture_output=True, text=True)
+        if done.returncode == 0:
+            lines = json.loads(done.stdout)
+        elif shutil.which("tesseract"):
+            lines = _tesseract(png)
+        else:
+            # WHY: Vision fails now and then on a busy host (#119); a Problem inside a wait counts as not seen yet.
+            raise Problem(f"Text recognition failed: {(done.stderr.strip().splitlines() or ['exit ' + str(done.returncode)])[-1][:200]}")
     else:
         lines = _tesseract(png)
     return sorted(lines, key=lambda line: (line["y"], line["x"]))
