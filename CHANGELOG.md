@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Plans in the inbox:** `proofreel inbox add <plan folder>` queues a feature plan (a statechart in `machine.json`) next to the proofs. The person answers the plan's calls and writes notes on the page; they save to the inbox at once. Approve, Approve + next, Needs work, and Reject work as for a proof, and the agent reads the calls, the changed picks, and the notes. A note that the person typed and did not save goes with the decision. See docs/plans.md.
+
 ## 1.4.1
 
 The review inbox works from a phone, and its list shows when each item came.

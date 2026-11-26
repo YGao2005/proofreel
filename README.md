@@ -152,6 +152,7 @@ All commands are in [Flows, checks, and commands](docs/flows.md).
 | [Probes and budgets](docs/probes.md) | what a probe measures, `check metric`, `stats`, input latency, network requests |
 | [The review page](docs/review-page.md) | the page, publishing, review folders, claude.ai features |
 | [Review inbox](docs/inbox.md) | the queue, decisions, undo, phone access, security |
+| [Plans](docs/plans.md) | a feature plan (a statechart) reviewed in the inbox before the build; [its format](docs/plan-format.md) |
 | [proofreel in CI](docs/ci.md) | the GitHub Action, permissions, Pages or artifact, pull requests from forks |
 | [How it works](docs/how-it-works.md) | the video, screens it records, the session folder, capture, time, camera |
 | [The agent skill](skills/proofreel/SKILL.md) | what your agent reads |
