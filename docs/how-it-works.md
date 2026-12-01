@@ -30,7 +30,8 @@ Any tool can write this folder and then run `proofreel render <dir>`. `src/proof
 | `screen.txt` | `<width> <height>`: the pixel space of the event coordinates (the frames can be smaller) |
 
 A folder that an older proofreel wrote (no `version`) is read as version 2 and never written back. A folder from a
-newer proofreel is refused. Another tool logs with times: `proofreel event click "Save" --x 10 --y 20 --t <unix s>`.
+newer proofreel is refused. A session in `~/.proofreel/sessions` is deleted 7 days after it last changed (see
+`proofreel clean`): publish a run to keep it. Another tool logs with times: `proofreel event click "Save" --x 10 --y 20 --t <unix s>`.
 
 ## Capture, time, camera, drawing
 

@@ -45,7 +45,7 @@ let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selecte
 // Comment mode: on or off, the open comment (a new pick, or a saved one by its number), and the list of comments.
 let commenting = false, draft = null, notesOpen = false;
 const shown = () => view === "waiting" ? list.filter(i => !i.decision) : list.filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
-const stateOf = i => i ? `${i.id} ${!!i.decision} ${!!i.picked} ${holding(i)}` : "";
+const stateOf = i => i ? `${i.id} ${!!i.decision} ${!!i.picked} ${holding(i)} ${!!i.cleaned}` : "";
 const current = () => shown().find(i => i.id === selected);
 const frame = () => mainEl.querySelector("iframe");
 
@@ -89,6 +89,13 @@ function renderItem() {
   if (!i) {
     mainEl.append(h("div", { class: "empty-pane" }, h("h1", { text: view === "waiting" ? "Nothing waits for you" : "No decisions sent yet" }),
       view === "waiting" ? h("p", {}, "An agent adds a proof with ", h("code", { text: "proofreel inbox add" }), ". It shows here.") : null));
+    return;
+  }
+  if (i.cleaned) {
+    const after = Math.round((i.cleaned - i.decision.at) / 86400);
+    mainEl.append(h("div", { class: "empty-pane" }, h("h1", { text: "This page was cleaned up" }),
+      h("p", { text: `On ${new Date(i.cleaned * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}, ${plural(after, "day")} after the decision. ${notesOf(i).length ? "The decision and the comments stay" : "The decision stays"} here.` }),
+      h("p", {}, "Change how long pages stay with ", h("code", { text: "proofreel clean --auto on --inbox-days N" }), ".")));
     return;
   }
   mainEl.append(h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: `${i.url}?comments`, title: `Review page: ${i.title}` }));

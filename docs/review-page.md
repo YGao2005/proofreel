@@ -35,6 +35,6 @@ claude.ai the page also has:
 Opened as a plain file, the page is a static review page.
 
 The review folder keeps `runs.json` (`{"version": 2, "runs": [...]}`). It is the only copy of old runs, because
-`clean` deletes sessions after 7 days. A folder that an older proofreel wrote is upgraded when you publish to it, and
+proofreel deletes sessions after 7 days (see `proofreel clean`). A folder that an older proofreel wrote is upgraded when you publish to it, and
 its old file is kept as `runs.v1.json`. Publishing locks the folder and writes each file whole, so two agents can
 publish to one folder at once.

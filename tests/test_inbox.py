@@ -335,6 +335,28 @@ def test_a_queue_longer_than_the_screen_scrolls_and_keeps_each_row_whole(box, ru
     assert len(heights) == 20 and min(heights) == max(heights) >= 50, heights
 
 
+def test_a_sent_item_whose_page_is_cleaned_up_while_it_is_open_says_so(box, running, browser):
+    item = inbox.decide(queued(box)["id"], "approve")
+    inbox.pick(item)
+    pane = "(document.querySelector('.main iframe') ? 'frame ' : '') + document.querySelector('.main').innerText"
+
+    def until(want):
+        deadline = time.time() + 10
+        while want not in (seen := web.call("Runtime.evaluate", expression=pane, returnByValue=True)["result"]["value"]):
+            assert time.time() < deadline, seen
+            time.sleep(0.1)
+        return seen
+
+    with screen.connect(browser["screen"]) as web:
+        web.open(f"http://127.0.0.1:{running.server_port}/")
+        assert screen.wait_for(web, "Review inbox", 10)
+        # WHY: the text reader does not see the whole queue at every window size, so the clicks go through the page.
+        web.call("Runtime.evaluate", expression="document.querySelector('[data-view=sent]').click(); document.querySelector('.queue .row').click()")
+        until("frame")
+        inbox.drop_page(inbox.load(item["id"]))
+        assert not until("This page was cleaned up").startswith("frame")
+    assert not (inbox.FOLDER / "pages" / item["id"]).exists() and inbox.load(item["id"])["decision"] == item["decision"]
+
 
 def test_the_person_comments_on_a_point_of_a_screenshot_and_it_goes_with_needs_work(box, running, browser):
     from PIL import Image
