@@ -39,7 +39,7 @@ kbd { font: 500 11px/1 var(--mono); padding: 2px 4px; border-radius: 3px; backgr
 .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); height: 48px; padding: 0 var(--s3) 0 var(--s4); border-bottom: 1px solid var(--line); flex: none; }
 .queue { flex: 1; overflow-y: auto; padding: var(--s3) var(--s2) var(--s4); display: flex; flex-direction: column; gap: var(--s1); }
 .queue .none { padding: var(--s6) var(--s3); color: var(--fg-3); font-size: var(--fs-13); }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s2); width: 100%; padding: var(--s2) var(--s3); border-radius: var(--r-md); border: 1px solid transparent; overflow: hidden; }
+.row { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s2); width: 100%; padding: var(--s2) var(--s3); border-radius: var(--r-md); border: 1px solid transparent; overflow: hidden; }
 .row:hover { background: var(--hover); }
 .row[aria-current="true"] { background: var(--surface); border-color: var(--line-strong); }
 .row .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -63,6 +63,7 @@ kbd { font: 500 11px/1 var(--mono); padding: 2px 4px; border-radius: 3px; backgr
 .compose .end { display: flex; justify-content: flex-end; gap: var(--s2); align-items: center; }
 .compose .hint { margin-right: auto; color: var(--fg-3); font-size: var(--fs-12); }
 .compose .error { color: var(--bad); font-size: var(--fs-13); }
+.compose p { margin: 0; } .compose .error:empty { display: none; }
 .main { flex: 1; min-height: 0; position: relative; overflow-y: auto; display: flex; flex-direction: column; background: var(--bg); }
 .main iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
 .acts.sent { min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
@@ -75,7 +76,32 @@ kbd { font: 500 11px/1 var(--mono); padding: 2px 4px; border-radius: 3px; backgr
 .empty-pane p { margin: 0; color: var(--fg-2); }
 .empty-pane code { font: 400 var(--fs-13) var(--mono); background: var(--surface-3); padding: 1px 6px; border-radius: var(--r-sm); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 860px) { .acts .label, kbd, .who .wide { display: none; } }
+.work { position: relative; }
+.notes { display: flex; align-items: center; gap: 2px; flex: none; }
+.notes .count { min-width: var(--ctl); justify-content: center; font: 500 var(--fs-12)/1 var(--mono); }
+.notes .count[aria-expanded="true"] { background: var(--accent-bg); color: var(--accent); }
+.note-hint { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 15; pointer-events: none; padding: var(--s1) var(--s3);
+  border-radius: var(--r-md); background: var(--accent); color: var(--on-accent); font: 500 var(--fs-13)/1.6 var(--sans); white-space: nowrap; box-shadow: var(--pop-shadow); }
+.note-box { position: fixed; z-index: 70; width: min(360px, calc(100vw - 16px)); padding: var(--s3) var(--s4); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--pop-shadow); }
+.note-box.docked { top: 56px; right: var(--s3); }
+.note-box .pick { display: flex; align-items: center; gap: var(--s2); min-width: 0; color: var(--fg-2); font-size: var(--fs-13); }
+.note-box .pick .fold { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-box textarea[readonly] { background: var(--surface-2); }
+.notes-list { width: min(440px, calc(100vw - 24px)); max-height: min(60vh, 520px); overflow-y: auto; }
+.notes-list .head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); }
+.notes-list .head .hint { color: var(--fg-3); font-size: var(--fs-12); }
+.notes-list ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.notes-list li { display: flex; align-items: flex-start; gap: var(--s1); }
+.notes-list .go { flex: 1; display: flex; gap: var(--s2); min-width: 0; padding: var(--s2); border-radius: var(--r-md); }
+.notes-list .go:hover { background: var(--hover); }
+.notes-list .n, .note-box .chip.accent { flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px 10px 10px 2px;
+  background: var(--accent); color: var(--on-accent); font: 600 11px/1 var(--sans); }
+.notes-list .what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.notes-list .where { color: var(--fg-3); font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes-list .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-list .tools { display: flex; flex: none; padding-top: 2px; }
+@media (max-width: 860px) { .acts .label, .notes .label, kbd, .who .wide { display: none; } }
 .back { display: none; }
 @media (max-width: 699px) {
   .app { display: block; }
@@ -94,11 +120,13 @@ kbd { font: 500 11px/1 var(--mono); padding: 2px 4px; border-radius: 3px; backgr
   .acts .label { display: inline; }
   .drop { position: fixed; top: auto; left: var(--s3); right: var(--s3); width: auto; bottom: calc(68px + env(safe-area-inset-bottom)); }
   .compose textarea { font-size: 16px; }
-  .main iframe { bottom: calc(68px + env(safe-area-inset-bottom)); height: auto; }
+  .main iframe { height: calc(100% - 68px - env(safe-area-inset-bottom)); }
   .acts.sent { justify-content: flex-start; min-height: 68px; }
   .acts.sent .btn { flex: none; flex-direction: row; height: 40px; padding: 0 var(--s3); font-size: var(--fs-13); }
   .acts.sent .state { display: none; }
   .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .note-box, .note-box.docked { left: var(--s3); right: var(--s3); top: auto; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .note-hint { top: 64px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -119,6 +147,7 @@ kbd { font: 500 11px/1 var(--mono); padding: 2px 4px; border-radius: 3px; backgr
   </aside>
   <div class="work">
     <header class="bar"></header>
+    <div class="note-hint" role="status" hidden>Click anything on the page to comment. Esc stops.</div>
     <main class="main"></main>
   </div>
 </div>

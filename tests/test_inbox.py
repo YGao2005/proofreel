@@ -78,6 +78,64 @@ def test_the_decision_texts(box):
         inbox.decide(queued(box)["id"], "needs_work", " ")
 
 
+COMMENTS = [
+    {"text": "The Save button is cut off.", "anchor": {"kind": "image", "src": "shots/step-3.png", "x": 412, "y": 88, "w": 1280, "h": 800}},
+    {"text": "Too tall.", "anchor": {"kind": "image", "src": "embedded", "heading": "Narrow windows", "selector": "main > img:nth-of-type(2)"}},
+    {"text": "Make it\nbigger.", "anchor": {"kind": "element", "label": 'Heading "Pricing"', "heading": "Plans", "selector": "main > h2",
+                                          "hash": "#run-2"}},
+    {"text": "The toast covers the field.", "anchor": {"kind": "video", "src": "runs/1/session.mp4", "moment": 'run 2 "Sign in" at 0:12.4',
+                                                       "x": 640, "y": 300, "w": 1440, "h": 900}},
+]
+
+
+def test_comments_keep_only_the_known_fields_and_wait_for_the_decision(box):
+    item = queued(box)
+    anchor = {"kind": "image", "src": "shots/a.png", "x": 412.4, "y": 88.6, "w": 1280, "h": 800, "fx": 0.12345, "t": True,
+              "label": "x" * 500, "onclick": "alert(1)", "heading": ["not", "text"]}
+    # NaN and infinity are dropped: the inbox page reads the item as JSON, which has neither.
+    saved = inbox.set_comments(item["id"], [{"text": " Crop it ", "anchor": {**anchor, "t": float("nan"), "fy": float("inf")}, "at": 5},
+                                            {"text": "  "}, {"text": "y" * 3000, "anchor": "no", "at": float("nan")}])
+    assert "NaN" not in inbox.path_of(item["id"]).read_text()
+    assert saved["comments"] == [
+        {"n": 1, "text": "Crop it", "at": 5, "anchor": {"kind": "image", "src": "shots/a.png", "label": "x" * 160, "x": 412, "y": 89,
+                                                         "w": 1280, "h": 800, "fx": 0.123}},
+        {"n": 2, "text": "y" * 2000, "at": saved["comments"][1]["at"], "anchor": {}}]
+    with pytest.raises(Problem, match="at most 50"):
+        inbox.set_comments(item["id"], [{"text": "a"}] * 51)
+    inbox.decide(item["id"], "approve")
+    with pytest.raises(Problem, match="Undo it"):
+        inbox.set_comments(item["id"], [])
+    assert inbox.undo(item["id"])["comments"] == saved["comments"]
+
+
+def test_the_decision_texts_carry_the_comments_each_on_its_own_line(box):
+    block = (f"\n  Comments on {box / 'proof' / 'index.html'} (4):"
+             "\n  1. Image shots/step-3.png, point x 412, y 88 of 1280x800: The Save button is cut off."
+             '\n  2. Embedded image (under "Narrow windows"; main > img:nth-of-type(2)): Too tall.'
+             '\n  3. Heading "Pricing" (under "Plans"; main > h2; page #run-2): Make it bigger.'
+             '\n  4. Video runs/1/session.mp4, run 2 "Sign in" at 0:12.4, point x 640, y 300 of 1440x900: The toast covers the field.')
+
+    def decided(verdict, text=""):
+        item = queued(box)
+        inbox.set_comments(item["id"], COMMENTS)
+        return inbox.decide(item["id"], verdict, text)["decision"]["text"]
+
+    tweaks = "Approved: Spaces upload. Make the tweaks in the comments below; no second look is needed."
+    assert decided("needs_work") == "Needs work: see the comments." + block
+    assert decided("needs_work", "Tighten the layout.") == "Needs work: Tighten the layout." + block
+    assert decided("approve") == f"{tweaks} Then: merge it." + block
+    assert decided("approve_next", "Add import") == f"{tweaks} Next mission: Add import" + block
+    assert decided("reject", "wrong repo") == "Rejected: wrong repo. Close the branch." + block
+    with pytest.raises(Problem, match="needs a text"):
+        inbox.decide(queued(box)["id"], "needs_work")
+    # A review page from before the moment hook gives the video time and the run.
+    assert inbox.spot(inbox.clean({"kind": "video", "src": "s.mp4", "t": 12.57, "hash": "#run-2"})) == "Video s.mp4 at 12.6 s (page #run-2)"
+    item = queued(box)
+    inbox.set_comments(item["id"], COMMENTS)
+    with pytest.raises(Problem, match="needs a text"):
+        inbox.decide(item["id"], "approve_next")
+
+
 def test_wait_with_a_timeout_exits_2(box, capsys):
     item = queued(box)
     assert cli.command(["inbox", "wait", item["id"], "--timeout", "0.1"]) == 2
@@ -157,6 +215,23 @@ def test_a_decision_needs_the_token_and_the_servers_own_origin(box, running):
     assert inbox.load(item["id"])["decision"]["verdict"] == "approve"
     assert post(running, item, **good)[0] == 409
     assert (inbox.FOLDER / "token").stat().st_mode & 0o777 == 0o600
+
+
+def test_comments_need_the_token_and_only_the_framed_page_gets_the_comment_script(box, running):
+    item = queued(box)
+    origin, secret = f"http://127.0.0.1:{running.server_port}", inbox.token()
+    body = json.dumps({"id": item["id"], "comments": [{"text": "Bigger", "anchor": {"kind": "element", "label": "Heading"}}]})
+    assert request(running, "POST", "/comments", body, Origin=origin)[0] == 403
+    assert request(running, "POST", "/comments", body, **{"X-Inbox-Token": secret, "Origin": "http://evil.example"})[0] == 403
+    assert not inbox.load(item["id"]).get("comments")
+    status, data = request(running, "POST", "/comments", body, **{"X-Inbox-Token": secret, "Origin": origin})
+    assert status == 200 and json.loads(data)["comments"][0]["text"] == "Bigger"
+    raw = (box / "proof" / "index.html").read_bytes()
+    with urllib.request.urlopen(f"{origin}/item/{item['id']}/index.html?comments") as answer:
+        page = answer.read()
+        assert answer.headers["Content-Security-Policy"] == "sandbox allow-scripts"
+    assert page.startswith(raw) and b"proofreel-comments" in page
+    assert request(running, "GET", f"/item/{item['id']}/index.html")[1] == raw
 
 
 def test_an_extra_host_is_accepted_only_when_the_person_opened_it(box):
@@ -244,3 +319,58 @@ def test_a_review_page_in_the_inbox_can_go_full_screen(box, running, browser):
         while web.call("Runtime.evaluate", expression=shown, returnByValue=True)["result"]["value"] != "IFRAME":
             assert time.time() < deadline, "The review page did not go full screen."
             time.sleep(0.1)
+
+
+def test_a_queue_longer_than_the_screen_scrolls_and_keeps_each_row_whole(box, running, browser):
+    for _ in range(20):
+        queued(box)
+    rows = "JSON.stringify([...document.querySelectorAll('.queue .row')].map(r => Math.round(r.getBoundingClientRect().height)))"
+    with screen.connect(browser["screen"]) as web:
+        web.open(f"http://127.0.0.1:{running.server_port}/")
+        assert screen.wait_for(web, "waiting 0m", 10)
+        web.key("[")
+        assert screen.wait_for(web, "nomi-95", 5)
+        heights = json.loads(web.call("Runtime.evaluate", expression=rows, returnByValue=True)["result"]["value"])
+    # WHY: the queue is a flex column, and rows that could shrink were squeezed to one cut line when the list was longer than the screen.
+    assert len(heights) == 20 and min(heights) == max(heights) >= 50, heights
+
+
+
+def test_the_person_comments_on_a_point_of_a_screenshot_and_it_goes_with_needs_work(box, running, browser):
+    from PIL import Image
+    (box / "shots").mkdir()
+    Image.new("RGB", (800, 400), "#88aacc").save(box / "shots" / "shot.png")
+    (box / "shots" / "index.html").write_text(
+        '<!doctype html><body style="margin:0"><h1 style="margin:0; height:60px">Settings</h1>'
+        '<img src="shot.png" alt="The settings" style="display:block; width:400px; height:200px">')
+    item = inbox.add(box / "shots", "Settings shots", "agent-7")
+    frame = "JSON.stringify(document.querySelector('iframe').getBoundingClientRect())"
+
+    def until(done, what):
+        deadline = time.time() + 10
+        while not done():
+            assert time.time() < deadline, what
+            time.sleep(0.1)
+
+    with screen.connect(browser["screen"]) as web:
+        web.open(f"http://127.0.0.1:{running.server_port}/")
+        assert screen.wait_for(web, "waiting 0m", 10)
+        web.key("c")
+        # WHY: the hint lets clicks through to the page, so the text reader (which hit-tests each word) cannot see it.
+        hint = "!document.querySelector('.note-hint').hidden"
+        until(lambda: web.call("Runtime.evaluate", expression=hint, returnByValue=True)["result"]["value"], "C did not start comment mode.")
+        at = json.loads(web.call("Runtime.evaluate", expression=frame, returnByValue=True)["result"]["value"])
+        # The image is 400x200 at y 60 in the frame and 800x400 in its file: the point (100, 50) on it is (200, 100).
+        web.click(at["left"] + 100, at["top"] + 110)
+        assert screen.wait_for(web, "Image shot.png", 5)
+        web.type("Crop to the dialog")
+        web.key("command-enter")
+        until(lambda: inbox.load(item["id"]).get("comments"), "The comment was not saved.")
+        web.key("escape")
+        web.key("w")
+        assert screen.wait_for(web, "With 1 comment", 5)
+        web.key("command-enter")
+        until(lambda: inbox.load(item["id"]).get("decision"), "The decision was not sent.")
+    assert inbox.load(item["id"])["decision"]["text"] == (
+        f"Needs work: see the comments.\n  Comments on {box / 'shots' / 'index.html'} (1):"
+        '\n  1. Image shot.png, point x 200, y 100 of 800x400 (alt "The settings"; under "Settings"): Crop to the dialog')

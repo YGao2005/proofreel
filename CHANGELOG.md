@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+
+Comment on any part of a page in the review inbox, as in a claude.ai Artifact.
+
+- **Comments:** press Comment (C) in the inbox and click a heading, a line of text, a button, a point in a screenshot, or a moment in the video, then write what to change. Drag across words to comment on those words. Each comment gets a numbered pin that stays on its element when the page scrolls, the review page switches runs, or the video zooms. The list next to Comment edits and deletes them. Comments are saved on the item, so a reload or another device keeps them, and Undo of a decision gives them back.
+- **What the agent reads:** comments come with the decision, one per line under it. Each line names the part of the page: a short label, the heading above it, and a CSS selector; for a picture, its file and the point in the file's own pixels; for the video of a review page, the run, the time, the step, and the state. Needs work can now be sent with comments only. Approve with comments tells the agent to make the tweaks, then do the next step with no second look.
+- **Any page:** comments work on every page in the inbox, not only on review pages: plans, pages of screenshots, single-file pages with embedded pictures. The server adds a small script to the page that it shows in the frame. The page on disk, and a page fetched without `?comments`, stay byte for byte the same. The script never has the token.
+- **Fixes:** on a phone, the page in an item filled only the top 150 px of the screen. In a queue longer than the screen, the rows were squeezed to one cut line each.
+
 ## 1.4.1
 
 The review inbox works from a phone, and its list shows when each item came.

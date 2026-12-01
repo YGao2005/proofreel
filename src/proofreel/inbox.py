@@ -29,11 +29,17 @@ PORT = 8790
 POLL = 1
 HOLD = 10
 KEEP_MAX = 500 << 20
-MAX_BODY = 65536
+MAX_BODY = 1 << 18
+MAX_COMMENTS = 50
+MAX_COMMENT = 2000
 RANGE = re.compile(r"bytes=(\d+)-(\d*)")
 ASSETS = resources.files("proofreel")
 APPROVE = "merge by your repo's rules"
 VERDICTS = ("approve", "approve_next", "needs_work", "reject")
+# The fields of a comment's anchor that the frame may set, and the longest text of each. Numbers are rounded.
+WORDS = {"kind": 12, "tag": 24, "label": 160, "text": 200, "heading": 120, "selector": 300, "hash": 80, "src": 300,
+         "moment": 300}
+NUMBERS = ("x", "y", "w", "h", "t", "fx", "fy")
 
 
 def url(port=PORT):
@@ -116,23 +122,87 @@ def keep(file, id):
     return copy / file.name
 
 
+def clean(raw):
+    """A comment's anchor from the page frame, cut to the known fields. The frame is the agent's page: never trust it."""
+    raw = raw if isinstance(raw, dict) else {}
+    anchor = {k: " ".join(raw[k].split())[:n] for k, n in WORDS.items() if isinstance(raw.get(k), str) and raw[k].strip()}
+    for k in NUMBERS:
+        if isinstance(raw.get(k), (int, float)) and not isinstance(raw[k], bool) and abs(raw[k]) < 1e7:
+            anchor[k] = round(raw[k], 3) if k in ("fx", "fy") else round(raw[k], 1) if k == "t" else round(raw[k])
+    return anchor
+
+
+def set_comments(id, comments):
+    """Replace the comments of an item that waits for a decision. Returns the item."""
+    item = load(id)
+    if item.get("decision"):
+        raise Problem(f"{id} has a decision already. Undo it to change the comments.")
+    if not isinstance(comments, list) or len(comments) > MAX_COMMENTS:
+        raise Problem(f"An item takes at most {MAX_COMMENTS} comments.")
+    kept = []
+    for c in comments:
+        text = str(c.get("text", "")).strip()[:MAX_COMMENT] if isinstance(c, dict) else ""
+        if text:
+            at = c.get("at")
+            kept.append({"n": len(kept) + 1, "text": text, "anchor": clean(c.get("anchor")),
+                         "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < 1e11 else int(time.time())})
+    item = {**item, "comments": kept}
+    save(item)
+    return item
+
+
+def spot(anchor):
+    """Where a comment points, in words the agent can find in its own page."""
+    a = anchor
+    size = f" of {a['w']:g}x{a['h']:g}" if "w" in a and "h" in a else ""
+    point = f", point x {a['x']:g}, y {a['y']:g}{size}" if "x" in a and "y" in a else ""
+    heading = f'under "{a["heading"]}"' if a.get("heading") else ""
+    page = f"page {a['hash']}" if a.get("hash") else ""
+    if a.get("kind") == "image":
+        embedded = a.get("src", "embedded") == "embedded"
+        what = ("Embedded image" if embedded else f"Image {a['src']}") + point
+        where = (f'alt "{a["text"]}"' if a.get("text") else "", heading, a.get("selector", "") if embedded else "", page)
+    elif a.get("kind") == "video":
+        moment = f", {a['moment']}" if a.get("moment") else f" at {a['t']:g} s" if "t" in a else ""
+        what = f"Video {a.get('src', '')}".rstrip() + moment + point
+        where = ("" if a.get("moment") else page,)
+    else:
+        what = (a.get("label") or a.get("tag") or "The page") + point
+        where = (heading, a.get("selector", ""), page)
+    where = "; ".join(x for x in where if x)
+    return what + (f" ({where})" if where else "")
+
+
+def notes(item):
+    """The comments block of a decision, indented so each decision still starts a line in `check`."""
+    comments = item.get("comments") or []
+    if not comments:
+        return ""
+    lines = [f"Comments on {item.get('source') or item['title']} ({len(comments)}):"]
+    lines += [f"{c['n']}. {spot(c['anchor'])}: {' '.join(c['text'].split())}" for c in comments]
+    return "".join(f"\n  {line}" for line in lines)
+
+
 def message(item, verdict, text):
     """What the agent reads."""
+    tweaks = " Make the tweaks in the comments below; no second look is needed." if item.get("comments") else ""
     match verdict:
-        case "approve": return f"Approved: {item['title']}. Then: {item['on_approve'] or APPROVE}."
-        case "approve_next": return f"Approved: {item['title']}. Next mission: {text}"
-        case "needs_work": return f"Needs work: {text}"
-        case _: return f"Rejected: {text or 'no reason given'}. Close the branch."
+        case "approve": said = f"Approved: {item['title']}.{tweaks} Then: {item['on_approve'] or APPROVE}."
+        case "approve_next": said = f"Approved: {item['title']}.{tweaks} Next mission: {text}"
+        case "needs_work": said = f"Needs work: {text or 'see the comments.'}"
+        case _: said = f"Rejected: {text or 'no reason given'}. Close the branch."
+    return said + notes(item)
 
 
 def decide(id, verdict, text=""):
-    """Record the decision of the person. Returns the item. Problem when it is not valid or already made."""
+    """Record the decision of the person, with the comments on the page. Returns the item. Problem when it is not
+    valid or already made."""
     item, text = load(id), text.strip()
     if verdict not in VERDICTS:
         raise Problem(f"Unknown decision {verdict}.")
     if item.get("decision"):
         raise Problem(f"{id} has a decision already.")
-    if verdict in ("approve_next", "needs_work") and not text:
+    if not text and (verdict == "approve_next" or verdict == "needs_work" and not item.get("comments")):
         raise Problem("This decision needs a text.")
     item = {**item, "decision": {"verdict": verdict, "text": message(item, verdict, text), "at": round(time.time(), 3)}}
     save(item)
@@ -269,23 +339,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return self.send(403, "Wrong host.")
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
         if path == "/":
             return self.send(200, document(self.server.secret), "text/html; charset=utf-8")
         if path == "/items":
             return self.reply(200, [public(i) for i in items()])
         if match := re.fullmatch(r"/item/([a-z0-9-]+)/(.+)", path):
-            return self.serve_file(*match.groups())
+            return self.serve_file(*match.groups(), query)
         self.send(404, "Not found.")
 
-    def serve_file(self, id, name):
+    def serve_file(self, id, name, query=""):
         try:
-            folder = Path(load(id)["page"]).parent.resolve()
+            page_file = Path(load(id)["page"])
         except Problem:
             return self.send(404, "Not found.")
+        folder = page_file.parent.resolve()
         file = (folder / unquote(name)).resolve()
         if not file.is_relative_to(folder) or not file.is_file():
             return self.send(404, "Not found.")
+        if "comments" in query.split("&") and file == page_file.resolve() and file.suffix.lower() in (".html", ".htm"):
+            # WHY: the frame has no origin of its own, so the inbox cannot reach into it. The script it adds here
+            # draws the comment pins and tells the inbox what the person clicked, by postMessage.
+            script = f"\n<script>{ASSETS.joinpath('comment.js').read_text()}</script>\n".encode()
+            return self.send(200, file.read_bytes() + script, "text/html; charset=utf-8",
+                             **{"Content-Security-Policy": "sandbox allow-scripts"})
         size, start, end, status = file.stat().st_size, 0, file.stat().st_size - 1, 200
         if ranged := RANGE.fullmatch(self.headers.get("Range", "")):
             start, end, status = int(ranged[1]), min(int(ranged[2] or end), end), 206
@@ -309,7 +386,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
-        if not self.local() or self.path not in ("/decide", "/undo"):
+        if not self.local() or self.path not in ("/decide", "/undo", "/comments"):
             return self.send(404, "Not found.")
         if not self.origin_ok() or not hmac.compare_digest(self.headers.get("X-Inbox-Token", ""), self.server.secret):
             return self.reply(403, {"error": "Not allowed."})
@@ -317,7 +394,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", ""))
             body = json.loads(self.rfile.read(size)) if 0 < size <= MAX_BODY else {}
             with self.server.lock:
-                item = undo(body["id"]) if self.path == "/undo" else decide(body["id"], body["verdict"], str(body.get("text", "")))
+                match self.path:
+                    case "/undo": item = undo(body["id"])
+                    case "/comments": item = set_comments(body["id"], body["comments"])
+                    case _: item = decide(body["id"], body["verdict"], str(body.get("text", "")))
         except (ValueError, KeyError, TypeError):
             return self.reply(400, {"error": "Bad request."})
         except Problem as problem:
