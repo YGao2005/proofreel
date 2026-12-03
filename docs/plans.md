@@ -37,12 +37,12 @@ The Review button shows what was built. A plan with no build shows "Nothing is b
 
 `proofreel plan check <folder>` checks the design before a person reads it. It prints one line for each problem,
 `<gate>: <id>: <problem>`, then a summary, and exits 1 if there is any problem. The page shows the same result at the top
-of the Code tab. `proofreel inbox add` does not refuse a plan with problems, so the person can still see them.
+of the Code tab. `proofreel inbox add` refuses a plan that has a problem, so no plan goes to the inbox until it passes.
 
 | Gate | What it checks |
 |---|---|
 | format | `machine.json` loads (docs/plan-format.md) |
-| coverage | Each state that is not `exists` or `removed` is in a work package (or under a state that is), each requirement is in a package, each module is in exactly one package, no file is owned twice, and `depends` names real packages with no cycle |
+| coverage | Each state with no children that is not `exists` or `removed` is in a work package (or under a state that is; a decision is covered by the package of its `from` state), each requirement is in a package, each module is in exactly one package, no file is owned twice, and `depends` names real packages with no cycle |
 | flow | Two or more guarded exits go through a decision; each decision has two or more exits, each with a branch label; every state can reach an end; there are one to three examples, the first one walks every main state to an end, each has who, setup, data, and a sentence for each step, and each step follows the one before by a transition |
 | proof | Each requirement says how it is proved (`proof` has steps or states, `test` has its test), a nonfunctional requirement has a number, and each edge state is in a requirement |
 | deep | Each module hides something, no two hide the same thing, and a module with two or more callers has `twice` |

@@ -38,7 +38,7 @@ pick, a name that is not a state, or no example. The message names the field and
 These top-level keys are required: `id`, `title`, `brand`, `states`, `transitions`, `main`, `phases`, `decisions`,
 `examples`, `understood`, `requirements`, and `work`. `proofreel plan check` also wants `scale` and `modules` (the design
 gates; see [Plans](plans.md#plan-check)). Optional keys: `review_title` (the tab title; default
-`<brand> plan review`), `before` (the id of the region that the first column shows; default `setup`), `surface_labels`
+`<brand> plan review`), `before` (the id of a region of settings, not a flow: the first column shows it, and the checks do not ask its states to reach an end or to follow each other in an example; without it, nothing is exempt), `surface_labels`
 (a map from a surface id to the word on the page), and `system` and `data` (facts for the agent; the page does not
 show them).
 

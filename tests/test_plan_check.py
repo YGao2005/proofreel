@@ -204,3 +204,34 @@ def test_plan_built_writes_built_json_from_a_rendered_session(tmp_path):
 def test_plan_built_refuses_a_state_that_the_plan_does_not_have(tmp_path):
     with pytest.raises(Problem, match="'Nowhere', and the plan has no such state"):
         plan.record(session(tmp_path, ["idle", "Nowhere"]), folder_with(tmp_path, lambda m: None))
+
+
+def test_a_compound_state_and_a_decision_need_no_package_of_their_own(tmp_path):
+    def narrow(m):
+        m["work"][0]["states"] = ["idle", "export-menu", "export-dialog", "exporting", "done", "shortcut", "failed"]
+    assert plan_check.check(folder_with(tmp_path, narrow)) == []
+
+    def drop(m):
+        m["work"][0]["states"] = ["idle", "export-menu", "exporting", "done", "shortcut", "failed"]
+    found = plan_check.check(folder_with(tmp_path / "b", drop))
+    assert [(p["id"], p["gate"]) for p in found] == [("export-dialog", "coverage"), ("ready", "coverage")]
+
+
+def test_before_exempts_a_region_of_settings_and_without_it_nothing_is_exempt(tmp_path):
+    def settings(m):
+        m["states"].append({"id": "prefs", "label": "Settings", "kind": "atomic", "status": "exists", "parent": "setup"})
+        m["states"].append({"id": "setup", "label": "Setup", "kind": "compound", "status": "exists"})
+    assert any(p["id"] == "prefs" and "reaches an end" in p["problem"] for p in plan_check.check(folder_with(tmp_path, settings)))
+
+    def exempt(m):
+        settings(m)
+        m["before"] = "setup"
+    assert plan_check.check(folder_with(tmp_path / "b", exempt)) == []
+
+
+def test_inbox_add_refuses_a_plan_that_fails_the_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(inbox, "FOLDER", tmp_path / "inbox")
+    folder = folder_with(tmp_path, shallow)
+    with pytest.raises(Problem, match=r"The plan check found 1 problem; run `proofreel plan check .*plan`"):
+        inbox.add(folder)
+    assert inbox.items() == []

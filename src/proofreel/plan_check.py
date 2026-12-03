@@ -76,7 +76,10 @@ class Tree:
 def coverage(tree):
     covered = {s for w in tree.work for s in w.get("states", [])}
     for s in tree.m["states"]:
-        if s.get("status") not in SKIPPED and not covered & set(tree.up(s["id"])):
+        if s.get("status") in SKIPPED or s["id"] in tree.kids:
+            continue
+        owner = s["from"] if s.get("kind") == "decision" and s.get("from") in tree.states else s["id"]
+        if not covered & set(tree.up(owner)):
             yield s["id"], "no work package builds this state"
     asked = {r for w in tree.work for r in w.get("requirements", [])}
     for r in tree.m["requirements"]:
@@ -145,7 +148,7 @@ def cannot_end(tree):
                 good.add(a)
                 stack.append(a)
     for s in tree.m["states"]:
-        if s.get("status") != "removed" and s["id"] not in good:
+        if s.get("status") != "removed" and s["id"] not in good and not (tree.m.get("before") and tree.up(s["id"])[-1] == tree.m["before"]):
             yield s["id"], "no way from this state reaches an end"
 
 
@@ -175,7 +178,7 @@ def example_gate(tree):
     for m in tree.m["main"]:
         if tree.states[m["id"]].get("kind") != "decision" and m["id"] not in first:
             yield examples[0]["id"], f"the first example has no step in the main state {m['id']}"
-    before = tree.m.get("before") or "setup"
+    before = tree.m.get("before")
     for x in examples:
         for field in ("who", "setup", "data"):
             if not x.get(field):
@@ -188,7 +191,7 @@ def example_gate(tree):
             yield x["id"], f"the last step ({steps[-1]['state']}) is not an end"
         for i in range(len(steps) - 1):
             a, b = steps[i]["state"], steps[i + 1]["state"]
-            if i == 0 and tree.up(tree.real(a))[-1] == before:
+            if i == 0 and before and tree.up(tree.real(a))[-1] == before:
                 continue
             if not follows(tree, a, b):
                 yield x["id"], f"step {i + 2} ({b}) does not follow step {i + 1} ({a}) by any transition"

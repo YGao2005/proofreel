@@ -23,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import HOME, Problem, page, plan, session
+from . import HOME, Problem, page, plan, plan_check, session
 
 FOLDER = HOME / "inbox"
 PORT = 8790
@@ -96,6 +96,8 @@ def add(target, title=None, from_="", pr=None, on_approve=""):
     file = Path(target).resolve()
     if plan.is_plan(file):
         title = title or plan.load(file)["title"]
+        if found := plan_check.check(file):
+            raise Problem(f"The plan check found {len(found)} problem{'s' * (len(found) > 1)}; run `proofreel plan check {target}`")
         id = new_id(title)
         return enqueue({"id": id, "kind": "plan", "title": title, "page": str(keep_plan(file, id)), "source": str(file),
                         "verdict": None, "answers": {}}, from_, pr, on_approve)

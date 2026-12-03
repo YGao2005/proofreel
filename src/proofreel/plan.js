@@ -127,7 +127,7 @@
     for (const s of M.states) {
       if (!s.parent || s.view_of || s.kind === "history" || kids.has(s.id) || MAIN.includes(s.id)) continue;
       const u = unitOf(s.id);
-      const a = regionOf(s.id) === (M.before || "setup") ? "before" : s.anchor || S.get(u).anchor || MAIN.filter(m => m === u || ancestors(m).includes(u)).pop();
+      const a = regionOf(s.id) === M.before ? "before" : s.anchor || S.get(u).anchor || MAIN.filter(m => m === u || ancestors(m).includes(u)).pop();
       if (!a) throw new Error("No column for " + s.id);
       anchorOf.set(s.id, a);
       const k = a + "|" + u; if (!atomsAt.has(k)) atomsAt.set(k, { col: a, u, atoms: [] }); atomsAt.get(k).atoms.push(s.id);
