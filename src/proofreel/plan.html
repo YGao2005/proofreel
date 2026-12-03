@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>/*TITLE*/</title>
+/*STORE*/
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>/*CSS*/</style>
+<div class="app">
+  <div class="canvas" id="canvas"><svg id="chart" role="group" aria-label="Flow chart"></svg><div class="loading" id="loading">Laying out the states…</div></div>
+  <header class="top">
+    <div class="brand"><span class="mark">proofreel</span><h1>/*BRAND*/</h1></div>
+    <span class="seg" id="mode" role="group" aria-label="Mode"><button data-m="plan" aria-pressed="true">Plan</button><button data-m="review" aria-pressed="false">Review</button></span>
+    <span class="grow"></span>
+    <button class="ib" id="fit" aria-label="Fit all screens" title="Fit all screens"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+  </header>
+  <div class="legend" aria-label="Key"><span><svg width="26" height="14"><rect x="1" y="2" width="24" height="10" rx="5" class="lg-term"/></svg>Start / End</span><span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="3" class="lg-box"/></svg>Screen</span><span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="1" class="lg-proc"/><path d="M5 1V13M17 1V13" class="lg-proc"/></svg>System step</span><span><svg width="20" height="16"><polygon points="1,8 10,1 19,8 10,15" class="lg-box"/></svg>Decision</span><span><svg width="26" height="14"><rect x="1" y="2" width="24" height="10" rx="5" class="lg-in"/></svg>Way in</span><span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="3" class="lg-more"/><rect x="3.5" y="3.5" width="15" height="7" rx="2" class="lg-more"/></svg>Edge cases</span></div>
+  <aside class="side" id="side" aria-label="Plan"><nav class="ptabs" id="tabs" role="tablist" aria-label="Plan parts"></nav><div class="sbody" id="sbody"></div><footer class="sfoot" id="sfoot"></footer></aside>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script type="application/json" id="machine">/*DATA*/</script>
+<script type="application/json" id="built">/*BUILT*/</script>
+<script type="application/json" id="checks">/*CHECKS*/</script>
+<script>/*KIT*/</script>
+<script>/*SCREENS*/</script>
+<script>/*DECISIONS*/</script>
+<script>/*APP*/</script>

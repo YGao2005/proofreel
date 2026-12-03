@@ -2,6 +2,7 @@ const TOKEN = document.querySelector('meta[name="inbox-token"]').content;
 const NS = "http://www.w3.org/2000/svg";
 const ICONS = { check: "M5 12.5l4.5 4.5L19 7.5", x: "M6.5 6.5l11 11M17.5 6.5l-11 11", back: "M15 5l-7 7 7 7", next: "M5 12h14M13 6l6 6-6 6", note: "M4 5h16v11H10l-4 4v-4H4zM12 8.5v4M10 10.5h4", comment: "M4 5h16v11H10l-4 4v-4H4z" };
 const VERDICT = { works: ["Works", "ok"], problem: ["Problem", "bad"], shown: ["No checks", ""] };
+const PLAN = ["Plan", "accent"];
 const DECIDED = { approve: ["Approved", "ok"], approve_next: ["Approved, next mission", "ok"], needs_work: ["Needs work", "bad"], reject: ["Rejected", ""] };
 const COMPOSE = {
   next: ["Next mission for this session", "Add an Import button that reads the same format.", "Approve and send", "approve_next", true],
@@ -41,9 +42,10 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Where a comment points, for the person: what was picked and the point in its picture.
 const spot = a => [a.label || a.tag || "The page", a.x !== undefined && a.y !== undefined ? `x ${a.x}, y ${a.y}` : ""].filter(Boolean).join(" · ");
 
-let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selected = null, mode = null, typed = "";
+let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selected = null, mode = null, typed = "", planFrame = null;
 // Comment mode: on or off, the open comment (a new pick, or a saved one by its number), and the list of comments.
 let commenting = false, draft = null, notesOpen = false;
+const drafts = {};
 const shown = () => view === "waiting" ? list.filter(i => !i.decision) : list.filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
 const stateOf = i => i ? `${i.id} ${!!i.decision} ${!!i.picked} ${holding(i)} ${!!i.cleaned}` : "";
 const current = () => shown().find(i => i.id === selected);
@@ -60,7 +62,7 @@ function renderQueue() {
     onclick: () => select(i.id) }, (i.from || "?")[0].toUpperCase(), h("span", { class: `dot ${i.decision ? delivery(i)[1] : (VERDICT[i.verdict] || [])[1] || ""}` }))));
   if (!rows.length) { queueEl.replaceChildren(h("p", { class: "none", text: view === "waiting" ? "Nothing waits for you." : "No decisions sent yet." })); return; }
   queueEl.replaceChildren(...rows.map(i => {
-    const [label, css] = i.decision ? DECIDED[i.decision.verdict] : VERDICT[i.verdict] || [];
+    const [label, css] = i.decision ? DECIDED[i.decision.verdict] : i.kind === "plan" ? PLAN : VERDICT[i.verdict] || [];
     const state = i.decision ? delivery(i) : null;
     return h("button", { type: "button", class: "row", "aria-current": String(i.id === selected), onclick: () => select(i.id) },
       h("span", { class: "title", text: i.title, title: i.title }), label ? h("span", { class: `chip ${css}`, text: label }) : null,
@@ -86,6 +88,7 @@ function renderItem() {
   renderQueue();
   renderBar(i);
   mainEl.replaceChildren();
+  planFrame = null;
   if (!i) {
     mainEl.append(h("div", { class: "empty-pane" }, h("h1", { text: view === "waiting" ? "Nothing waits for you" : "No decisions sent yet" }),
       view === "waiting" ? h("p", {}, "An agent adds a proof with ", h("code", { text: "proofreel inbox add" }), ". It shows here.") : null));
@@ -98,15 +101,36 @@ function renderItem() {
       h("p", {}, "Change how long pages stay with ", h("code", { text: "proofreel clean --auto on --inbox-days N" }), ".")));
     return;
   }
-  mainEl.append(h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: `${i.url}?comments`, title: `Review page: ${i.title}` }));
+  const box = h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: `${i.url}?comments`, title: `${i.kind === "plan" ? "Plan" : "Review page"}: ${i.title}` });
+  mainEl.append(box);
+  planFrame = i.kind === "plan" ? { win: box.contentWindow, id: i.id, told: "" } : null;
 }
+
+// A plan page runs in a sandboxed frame without the token: it sends its answers here, and this page saves them.
+const tellPlan = (i, hello) => {
+  planFrame.told = JSON.stringify(i.answers || {});
+  planFrame.win.postMessage({ proofreel: "plan", op: "answers", answers: i.answers || {}, drafts: hello ? drafts[i.id] || {} : null }, "*");
+};
+addEventListener("message", async ev => {
+  const m = ev.data, i = planFrame && list.find(x => x.id === planFrame.id);
+  if (!i || ev.source !== planFrame.win || m?.proofreel !== "plan") return;
+  if (m.op === "hello") tellPlan(i, true);
+  else if (m.op === "draft") { const d = drafts[i.id] ||= {}; if (m.text == null) delete d[m.key]; else d[m.key] = String(m.text); }
+  else if (m.op === "set") {
+    const answer = await post("/answer", { id: i.id, key: m.key, patch: m.patch });
+    const body = await answer.json().catch(() => ({}));
+    ev.source.postMessage({ proofreel: "plan", op: "saved", n: m.n, error: answer.ok ? null : body.error || "Not saved. Try again." }, "*");
+    await refresh();
+  }
+});
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Inbox-Token": TOKEN }, body: JSON.stringify(body) });
 
 function renderBar(i) {
   barEl.replaceChildren(h("button", { type: "button", class: "btn tool back", "aria-label": "Back to the queue", onclick: () => showScreen("list") }, icon("back"), "Queue"));
   hintEl.hidden = !commenting;
   if (!i) { barEl.append(h("div", { class: "who" }, h("b", { text: "Review inbox" }))); return; }
   const sep = wide => h("span", { class: `sep${wide ? " wide" : ""}`, text: "·" });
-  barEl.append(h("div", { class: "who" }, h("span", { text: i.from || "An agent" }), i.repo ? [sep(true), h("span", { class: "mono fold wide", text: place(i) })] : null,
+  barEl.append(h("div", { class: "who" }, i.kind === "plan" ? h("span", { class: `chip ${PLAN[1]}`, text: PLAN[0] }) : null, h("span", { text: i.from || "An agent" }), i.repo ? [sep(true), h("span", { class: "mono fold wide", text: place(i) })] : null,
     !i.decision ? [sep(), h("span", { text: `waiting ${waited(i.added)}` })] : null));
   barEl.append(notesBar(i));
   if (notesOpen) barEl.append(notesList(i));
@@ -127,7 +151,7 @@ function renderBar(i) {
     h("button", { type: "button", class: "btn", "aria-pressed": String(mode === "next"), "aria-label": "Approve and give a next mission", title: "Approve, then a next mission (Shift A)", onclick: () => press("next") }, icon("next"), label("Approve + next")),
     h("button", { type: "button", class: "btn primary", "aria-label": "Approve", title: `Approve${these} (A)${n ? ". The agent makes the tweaks, with no second look" : ""}${i.on_approve ? `. Then: ${i.on_approve}` : ""}`, onclick: () => send(i, "approve") }, icon("check"), label("Approve"), h("kbd", { text: "A" }))));
   if (!mode) return;
-  const [title, hint, button, verdict, required] = COMPOSE[mode];
+  const [title, hint, button, verdict, need] = COMPOSE[mode], required = need && !(mode === "work" && i.kind === "plan");
   const box = h("textarea", { id: "decide-box", placeholder: n && verdict === "needs_work" ? "Anything else? (optional)" : hint, rows: "3" }), error = h("p", { class: "error", role: "alert" });
   box.value = typed;
   const go = h("button", { type: "button", class: `btn ${mode === "reject" ? "" : "primary"}`, text: button });
@@ -249,12 +273,13 @@ async function send(i, verdict, text = "", error = null) {
     if (error) error.textContent = message; else toast(message);
     return;
   }
-  const answer = await fetch("/decide", { method: "POST", headers: { "Content-Type": "application/json", "X-Inbox-Token": TOKEN }, body: JSON.stringify({ id: i.id, verdict, text }) });
+  const answer = await fetch("/decide", { method: "POST", headers: { "Content-Type": "application/json", "X-Inbox-Token": TOKEN }, body: JSON.stringify({ id: i.id, verdict, text, notes: drafts[i.id] || {} }) });
   if (!answer.ok) {
     const message = (await answer.json().catch(() => ({}))).error || "The decision was not sent.";
-    if (error) error.textContent = message; else el("#live").textContent = message;
+    if (error) error.textContent = message; else toast(message);
     return;
   }
+  delete drafts[i.id];
   mode = null; typed = ""; commenting = false;
   const sent = await answer.json(), n = notesOf(sent).length;
   await refresh();
@@ -271,7 +296,7 @@ function toast(text, i) {
 }
 
 async function undo(i) {
-  const answer = await fetch("/undo", { method: "POST", headers: { "Content-Type": "application/json", "X-Inbox-Token": TOKEN }, body: JSON.stringify({ id: i.id }) });
+  const answer = await post("/undo", { id: i.id });
   const body = await answer.json().catch(() => ({}));
   el(".toast")?.remove();
   if (!answer.ok) { toast(body.error || "The decision was not taken back."); return; }
@@ -293,6 +318,8 @@ async function refresh() {
     if (changed && !mode && !notesOpen) renderBar(current());
     if (changed) tell();
   }
+  const i = current();
+  if (planFrame && i?.id === planFrame.id && planFrame.told && JSON.stringify(i.answers || {}) !== planFrame.told) tellPlan(i);
 }
 
 window.addEventListener("message", ev => {

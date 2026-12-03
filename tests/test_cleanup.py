@@ -253,7 +253,7 @@ def test_a_run_vm_that_leaked_goes_after_a_day_but_not_one_that_runs_is_named_or
         "written-lately.vm": ("stopped", False, 30, 2),
         "no-time.vm": ("stopped", False, None, 30),
         "pr-vscode-ready": ("stopped", False, 300, 300),
-        "nomi-golden-26": ("stopped", False, 300, 300),
+        "golden-26": ("stopped", False, 300, 300),
         "bad name.vm": ("stopped", False, 300, 300)})
     # A run that is not running now still names its VM, until its next `vm up` deletes it.
     (place / "pr-run.json").write_text(json.dumps({"vm": "named.vm", "state": "x", "backend": "tart"}))

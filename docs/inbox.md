@@ -22,6 +22,9 @@ The agent reads one of these texts:
 | Needs work | `Needs work: <your notes>` |
 | Reject | `Rejected: <your reason>. Close the branch.` |
 
+A plan folder (one with `machine.json`) is a plan item: the person answers its decisions on the page, and
+the agent reads them with the decision. See [Plans](plans.md).
+
 ## Comments on the page
 
 Press Comment (C) and click any part of the page: a heading, a line of text, a button, a point in a screenshot, or a
@@ -99,7 +102,7 @@ The list of waiting items opens first. Tap an item to read it. The decision butt
 
 | Command | What it does |
 |---|---|
-| `inbox add <page or folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]` | Queue a page. Prints the item id. |
+| `inbox add <page or folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]` | Queue a page, or a plan folder. Prints the item id. |
 | `inbox wait <id> [--timeout S]` | Wait for the decision, print it, and exit (exit 2 on timeout). |
 | `inbox check [--here]` | Print the decisions that no agent has read (`--here`: this repo and branch). |
 | `inbox list` | Print the items and the open host names. |

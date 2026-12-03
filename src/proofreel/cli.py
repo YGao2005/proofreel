@@ -48,15 +48,21 @@
   render <session> [--plain] [--width W]                Make the video and page of a session again. A session is
                                                         its folder or its name in the sessions folder.
   publish <session> --out <dir>                         Add a run to a review folder: one page, every run, one URL.
-  inbox add <page or review folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]
-                                                        Queue a review page in the local review inbox
-                                                        (http://127.0.0.1:8790); prints the item id.
+  inbox add <page, review folder, or plan folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]
+                                                        Queue a review page, or a plan (a folder with machine.json),
+                                                        in the local review inbox (http://127.0.0.1:8790); prints
+                                                        the item id.
   inbox wait <id> [--timeout S] | check [--here] | list | serve [--also HOST]... | stop
                                                         `wait` blocks until the person decides, then prints the
                                                         decision (exit 2 on timeout). `check` prints decisions not
                                                         yet read (--here: this repo and branch). `serve --also HOST`
                                                         also accepts that host name, for a private tunnel such as
                                                         `tailscale serve`; repeat it, or pass "" to close them all.
+  plan check <folder>                                   The design gates of a plan folder (docs/plans.md): one line for each
+                                                        problem, exit 1 if any.
+  plan build <folder> [--out FILE]                      Write the plan's page (default <folder>/plan.html).
+  plan built <session> <folder>                         Write built.json from a rendered session: one step for each step
+                                                        event, in the state that the session was in.
   skill install [--to DIR]                              Copy the skill to ~/.agents/skills/proofreel (Codex, Antigravity,
                                                         and Cursor read it), or to DIR/proofreel for another agent.
   demo [dir]                                            Render a made-up session (no VNC needed).
@@ -308,10 +314,27 @@ def published(page, files, runs, new):
             f"For the review inbox: proofreel inbox add {page.parent.resolve()}")
 
 
+def plan_command(a):
+    from . import plan, plan_check
+    if a.action == "built":
+        if not (a.target and a.folder):
+            raise Problem("plan built needs a session and a plan folder.")
+        return print(f"Wrote {plan.record(recording.session_folder(a.target), a.folder)} steps to {Path(a.folder) / 'built.json'}.")
+    if not a.target:
+        raise Problem(f"plan {a.action} needs a plan folder.")
+    found = plan_check.check(a.target)
+    if a.action == "check":
+        print("\n".join([*plan_check.lines(found), plan_check.summary(found)]))
+        return 1 if found else 0
+    out = Path(a.out) if a.out else Path(a.target) / "plan.html"
+    out.write_text(plan.page(a.target))
+    print("\n".join([*plan_check.lines(found), plan_check.summary(found), f"Wrote {out}"]))
+
+
 def inbox_command(a):
     from . import cleanup, inbox
     if a.action in ("add", "wait") and not a.target:
-        raise Problem(f"inbox {a.action} needs {'a review folder or HTML page' if a.action == 'add' else 'an item id'}.")
+        raise Problem(f"inbox {a.action} needs {'a review folder, plan folder, or HTML page' if a.action == 'add' else 'an item id'}.")
     match a.action:
         case "add":
             item = inbox.add(a.target, a.title, a.source, a.pr, a.on_approve)
@@ -497,7 +520,7 @@ def parser():
     s.add_argument("--out", required=True, help="the review folder; keep it the same for every run of this journey")
     s = sub.add_parser("inbox", help="the review inbox: queue a page, wait for the person's decision")
     s.add_argument("action", nargs="?", default="list", choices=["add", "wait", "check", "list", "serve", "stop"])
-    s.add_argument("target", nargs="?", help="add: the review folder or HTML page; wait: the item id")
+    s.add_argument("target", nargs="?", help="add: the review folder, HTML page, or plan folder; wait: the item id")
     s.add_argument("--title")
     s.add_argument("--from", dest="source", default="", help="your session or agent name")
     s.add_argument("--pr", type=int)
@@ -505,6 +528,11 @@ def parser():
     s.add_argument("--timeout", type=float, help="wait: seconds to wait before exit 2")
     s.add_argument("--here", action="store_true", help="check: only this repo and branch")
     s.add_argument("--also", action="append", metavar="HOST", help='serve: also accept this host name, like a private tunnel (repeat it; "" closes them all)')
+    s = sub.add_parser("plan", help="a feature plan: check its design, build its page, add the built proof")
+    s.add_argument("action", choices=["check", "build", "built"])
+    s.add_argument("target", nargs="?", help="check, build: the plan folder; built: the session")
+    s.add_argument("folder", nargs="?", help="built: the plan folder")
+    s.add_argument("--out", help="build: the page file (default: plan.html in the plan folder)")
     s = sub.add_parser("demo")
     s.add_argument("dir", nargs="?", default=str(recording.SESSIONS / "demo"))
     s.add_argument("--broken", action="store_true", help="type the name wrong, so the last check fails")
@@ -702,6 +730,7 @@ def command(argv):
             from .page import publish
             return print(published(*publish(recording.session_folder(a.session), a.out)))
         case "inbox": return inbox_command(a)
+        case "plan": return plan_command(a)
         case "skill":
             folder = install_skill(a.to)
             return print(f"Wrote {folder}/SKILL.md\n"

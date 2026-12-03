@@ -23,14 +23,14 @@ def box(tmp_path, monkeypatch):
 
 
 def queued(box, **fields):
-    return inbox.add(box / "proof", "Spaces upload", "nomi-95", 7, "merge it", **fields)
+    return inbox.add(box / "proof", "Spaces upload", "agent-95", 7, "merge it", **fields)
 
 
 def test_an_item_survives_a_round_trip_and_its_id_is_readable(box):
     item = queued(box)
     assert item["id"].startswith("spaces-upload-") and len(item["id"]) == len("spaces-upload-") + 4
     assert inbox.load(item["id"]) == item
-    assert (item["from"], item["pr"], item["on_approve"], item["source"]) == ("nomi-95", 7, "merge it", str(box / "proof" / "index.html"))
+    assert (item["from"], item["pr"], item["on_approve"], item["source"]) == ("agent-95", 7, "merge it", str(box / "proof" / "index.html"))
     assert [i["id"] for i in inbox.items()] == [item["id"]]
     assert "waiting" in inbox.listing()[0]
 
@@ -143,7 +143,7 @@ def test_wait_with_a_timeout_exits_2(box, capsys):
 
 
 def test_check_here_takes_only_this_repo_and_branch(box, monkeypatch):
-    monkeypatch.setattr(inbox, "here", lambda: {"repo": "nomi", "branch": "a"})
+    monkeypatch.setattr(inbox, "here", lambda: {"repo": "app", "branch": "a"})
     mine, other = queued(box), queued(box)
     inbox.save({**other, "branch": "b"})
     for item in (mine, other):
@@ -321,6 +321,112 @@ def test_a_review_page_in_the_inbox_can_go_full_screen(box, running, browser):
             time.sleep(0.1)
 
 
+PLAN = Path(__file__).parent / "fixtures" / "plan-export"
+
+
+def test_a_plan_folder_is_added_as_a_plan_with_its_page_built_for_the_inbox(box):
+    item = inbox.add(PLAN, from_="agent-1", on_approve="build it")
+    assert (item["kind"], item["title"], item["answers"], item["verdict"]) == ("plan", "Export a report", {}, None)
+    kept = Path(item["page"]).parent
+    assert sorted(p.name for p in kept.iterdir()) == ["decisions.js", "index.html", "machine.json", "screens.js"]
+    built = Path(item["page"]).read_text()
+    assert '<meta name="proofreel-store" content="inbox">' in built and '"d-formats"' in built and "/*APP*/" not in built
+    assert "plan: Export a report" in inbox.listing()[0]
+
+
+def test_a_plan_without_a_machine_the_page_can_draw_is_a_problem(box):
+    (box / "bad").mkdir()
+    (box / "bad" / "machine.json").write_text('{"id": "x", "title": "X"}')
+    with pytest.raises(Problem, match="has no brand, states"):
+        inbox.add(box / "bad")
+
+
+def test_an_answer_saves_on_the_item_and_only_for_what_the_plan_has(box):
+    item = inbox.add(PLAN)
+    inbox.answer(item["id"], "decision:d-formats", {"choice": 2})
+    inbox.answer(item["id"], "decision:d-formats", {"note": "  XLSX is the ask.  "})
+    doc = inbox.load(item["id"])["answers"]["decision:d-formats"]
+    assert (doc["choice"], doc["note"]) == (2, "XLSX is the ask.") and doc["at"] > 0
+    for key, patch in (("decision:nothing", {"note": "x"}), ("state:nothing", {"note": "x"}), ("d-formats", {"note": "x"}),
+                       ("decision:d-formats", {"choice": 3}), ("decision:d-formats", {"choice": True}),
+                       ("state:done", {"choice": 0}), ("review", {"verdict": "approve"})):
+        with pytest.raises(Problem):
+            inbox.answer(item["id"], key, patch)
+    inbox.decide(item["id"], "reject")
+    with pytest.raises(Problem, match="Undo it"):
+        inbox.answer(item["id"], "state:done", {"note": "late"})
+    with pytest.raises(Problem, match="not a plan"):
+        inbox.answer(queued(box)["id"], "review", {"note": "x"})
+
+
+def test_approve_needs_every_call_and_the_agent_reads_the_answers(box):
+    item = inbox.add(PLAN, on_approve="build it")
+    with pytest.raises(Problem, match="Answer the calls first: Which formats can the person export"):
+        inbox.decide(item["id"], "approve")
+    inbox.answer(item["id"], "decision:d-formats", {"choice": 2})
+    inbox.answer(item["id"], "decision:d-button", {"choice": 1})
+    inbox.answer(item["id"], "state:done", {"note": "Show the\nfile size."})
+    assert inbox.decide(item["id"], "approve")["decision"]["text"] == (
+        "Plan approved: Export a report. Calls: d-formats = PDF, CSV and XLSX (recommended: PDF and CSV). "
+        "Changed: d-button = Download (recommended: Export). Notes: state done (\"Saved\") \"Show the file size.\". "
+        "Recommended picks accepted for 2 others. Then: build it.")
+
+
+def test_needs_work_and_reject_on_a_plan(box):
+    item = inbox.add(PLAN)
+    with pytest.raises(Problem, match="needs a text"):
+        inbox.decide(item["id"], "needs_work")
+    inbox.answer(item["id"], "decision:d-formats", {"note": "Ask legal first."})
+    assert inbox.decide(item["id"], "needs_work")["decision"]["text"] == (
+        "Plan needs work: Export a report. Calls: d-formats = no pick. "
+        "Notes: decision d-formats (\"Which formats can the person export?\") \"Ask legal first.\". "
+        "Recommended picks accepted for 3 others.")
+    assert inbox.decide(inbox.add(PLAN)["id"], "reject", "Not now.")["decision"]["text"] == (
+        "Plan rejected: Export a report. Not now. Do not build it.")
+
+
+def test_a_note_that_was_not_saved_goes_with_the_verdict(box, running):
+    item = inbox.add(PLAN)
+    inbox.answer(item["id"], "decision:d-formats", {"choice": 1})
+    body = json.dumps({"id": item["id"], "verdict": "approve",
+                       "notes": {"review": "Ship it behind a flag.", "decision:d-button": "Fine."}})
+    good = {"X-Inbox-Token": inbox.token(), "Origin": f"http://127.0.0.1:{running.server_port}"}
+    assert request(running, "POST", "/decide", body, **good)[0] == 200
+    decided = inbox.load(item["id"])
+    assert decided["answers"]["review"]["note"] == "Ship it behind a flag."
+    assert decided["answers"]["decision:d-button"]["note"] == "Fine."
+    assert 'Notes: decision d-button ("What does the button say?") "Fine."; plan "Ship it behind a flag."' in decided["decision"]["text"]
+    answer = json.dumps({"id": item["id"], "key": "state:done", "patch": {"note": "x"}})
+    assert request(running, "POST", "/answer", answer, **good)[0] == 409
+    assert request(running, "POST", "/answer", answer, **{**good, "X-Inbox-Token": "wrong"})[0] == 403
+
+
+def test_the_plan_page_saves_a_pick_and_a_note_through_the_inbox_and_the_inbox_owns_the_verdict(box, running, chrome):
+    item = inbox.add(PLAN)
+    tab = chrome.new_page(viewport={"width": 1400, "height": 860})
+    errors = []
+    tab.on("pageerror", lambda error: errors.append(error.stack))
+    tab.goto(f"http://127.0.0.1:{running.server_port}/")
+    plan = tab.frame_locator("iframe")
+    plan.locator("#loading").wait_for(state="detached")
+    assert plan.locator("[data-appr]").count() == 0 and "No comment means fine." in plan.locator("#sfoot").inner_text()
+    plan.locator('#tabs [data-tab="product"]').click()
+    plan.locator('[data-k="decision:d-formats"] .ih').click()
+    plan.locator('[data-k="decision:d-formats"] [data-pick="2"]').click()
+    deadline = time.time() + 5
+    while (inbox.load(item["id"])["answers"].get("decision:d-formats") or {}).get("choice") != 2:
+        assert time.time() < deadline, "The pick did not reach the inbox."
+        time.sleep(0.05)
+    plan.locator('textarea[data-note="decision:d-formats"]').fill("Keep the menu short.")
+    tab.click("button[aria-label='Approve']")
+    tab.wait_for_selector(".toast")
+    decided = inbox.load(item["id"])
+    assert decided["answers"]["decision:d-formats"]["note"] == "Keep the menu short."
+    assert decided["decision"]["text"].startswith("Plan approved: Export a report. Calls: d-formats = PDF, CSV and XLSX")
+    assert errors == []
+    tab.close()
+
+
 def test_a_queue_longer_than_the_screen_scrolls_and_keeps_each_row_whole(box, running, browser):
     for _ in range(20):
         queued(box)
@@ -329,7 +435,7 @@ def test_a_queue_longer_than_the_screen_scrolls_and_keeps_each_row_whole(box, ru
         web.open(f"http://127.0.0.1:{running.server_port}/")
         assert screen.wait_for(web, "waiting 0m", 10)
         web.key("[")
-        assert screen.wait_for(web, "nomi-95", 5)
+        assert screen.wait_for(web, "agent-95", 5)
         heights = json.loads(web.call("Runtime.evaluate", expression=rows, returnByValue=True)["result"]["value"])
     # WHY: the queue is a flex column, and rows that could shrink were squeezed to one cut line when the list was longer than the screen.
     assert len(heights) == 20 and min(heights) == max(heights) >= 50, heights
