@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Condition `keychain-secret`:** a run VM app can use a model. `proofreel start --condition keychain-secret:SERVICE=app.example,ACCOUNT=API_KEY,KEY=API_KEY,FILE=/path/.env` puts a host secret in the guest login Keychain for one recording, and `stop` deletes it. A saved state never holds it.
+
 ## 1.5.0
 
 Comment on any part of a page in the review inbox, as in a claude.ai Artifact. Old recordings, old inbox pages, VM states,

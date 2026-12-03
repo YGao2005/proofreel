@@ -1,4 +1,7 @@
 import json
+import os
+import stat
+import subprocess
 
 import pytest
 
@@ -128,3 +131,35 @@ def test_only_the_app_under_test_fails_the_run_and_a_clean_run_says_so():
         "t": end, "kind": "check", "text": "Sample did not crash or hang", "ok": True,
         "detail": "1 other report(s) in the guest"}
     assert [e["ok"] for e in crash.events([other], None, start, end)] == [False]
+
+
+def host_step(tmp_path, **values):
+    folder = tmp_path / "out"
+    folder.mkdir(exist_ok=True)
+    source = plugins.find("condition", "keychain-secret")
+    done = subprocess.run(["sh", str(source / "host.sh")], cwd=folder, capture_output=True, text=True,
+                          env={**os.environ, "OUT": str(folder), "FILE": "", "KEY": "SAMPLE_KEY", **values})
+    return done, folder / "secret"
+
+
+def test_keychain_secret_reads_one_key_of_a_dotenv_file_and_prints_nothing(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text('OTHER=nope\nSAMPLE_KEY="sk-abc=123"\nSAMPLE_KEY_2=other\n')
+    done, secret = host_step(tmp_path, FILE=str(env))
+    assert done.returncode == 0 and done.stdout == "" and done.stderr == ""
+    assert secret.read_text() == "sk-abc=123\n"
+    assert stat.S_IMODE(secret.stat().st_mode) == 0o600
+
+
+def test_keychain_secret_reads_a_host_environment_variable(tmp_path):
+    done, secret = host_step(tmp_path, SAMPLE_KEY="sk-from-env")
+    assert done.returncode == 0 and secret.read_text() == "sk-from-env\n"
+
+
+def test_keychain_secret_stops_when_the_host_has_no_value(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("OTHER=1\n")
+    done, secret = host_step(tmp_path, FILE=str(env))
+    assert done.returncode == 1 and "No value for SAMPLE_KEY" in done.stderr and not secret.exists()
+    done, _ = host_step(tmp_path, FILE=str(tmp_path / "missing.env"))
+    assert done.returncode == 1 and "No file at" in done.stderr
