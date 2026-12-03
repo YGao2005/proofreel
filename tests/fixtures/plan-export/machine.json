@@ -1,31 +1,372 @@
 {
   "id": "export",
   "title": "Export a report",
+  "brand": "Export a report",
   "states": [
-    { "id": "report", "label": "Report", "kind": "compound", "status": "exists", "surfaces": ["desktop"], "sees": "The report area of the app." },
-    { "id": "report-page", "label": "Report page", "kind": "atomic", "status": "exists", "parent": "report", "surfaces": ["desktop"], "sees": "A report with a table and a chart." },
-    { "id": "export-menu", "label": "Export menu", "kind": "atomic", "status": "new", "parent": "report", "surfaces": ["desktop"], "sees": "A menu lists the file formats." },
-    { "id": "exporting", "label": "Exporting", "kind": "atomic", "status": "new", "parent": "report", "surfaces": ["desktop"], "sees": "A bar shows the progress of the export." },
-    { "id": "done", "label": "Saved", "kind": "atomic", "status": "new", "parent": "report", "surfaces": ["desktop"], "sees": "A message names the file and offers to show it." },
-    { "id": "failed", "label": "Export failed", "kind": "atomic", "status": "new", "parent": "report", "anchor": "exporting", "edge": true, "surfaces": ["alert"], "sees": "An alert says why the export stopped." }
+    {
+      "id": "export",
+      "label": "Export",
+      "kind": "compound",
+      "status": "new",
+      "surfaces": [
+        "desktop"
+      ],
+      "sees": "Everything about saving a report as a file."
+    },
+    {
+      "id": "idle",
+      "label": "Report page",
+      "kind": "atomic",
+      "status": "exists",
+      "parent": "export",
+      "surfaces": [
+        "desktop"
+      ],
+      "sees": "A report with a table and a chart, and an Export button."
+    },
+    {
+      "id": "export-menu",
+      "label": "Export menu",
+      "kind": "atomic",
+      "status": "new",
+      "parent": "export",
+      "surfaces": [
+        "desktop"
+      ],
+      "sees": "A menu lists the file formats."
+    },
+    {
+      "id": "export-dialog",
+      "label": "Export dialog",
+      "kind": "atomic",
+      "status": "new",
+      "parent": "export",
+      "surfaces": [
+        "desktop"
+      ],
+      "sees": "A dialog asks for the file name and shows the format."
+    },
+    {
+      "id": "ready",
+      "label": "Ready?",
+      "kind": "decision",
+      "parent": "export",
+      "from": "export-dialog",
+      "status": "new",
+      "sees": "The app checks the file name and the free space."
+    },
+    {
+      "id": "exporting",
+      "label": "Exporting",
+      "kind": "atomic",
+      "status": "new",
+      "parent": "export",
+      "surfaces": [
+        "desktop"
+      ],
+      "sees": "A bar shows the progress of the export.",
+      "shape": "process"
+    },
+    {
+      "id": "done",
+      "label": "Saved",
+      "kind": "atomic",
+      "status": "new",
+      "parent": "export",
+      "surfaces": [
+        "desktop"
+      ],
+      "sees": "A message names the file and offers to show it.",
+      "shape": "end"
+    },
+    {
+      "id": "shortcut",
+      "label": "Shortcut hint",
+      "kind": "atomic",
+      "status": "new",
+      "parent": "export",
+      "surfaces": [
+        "desktop"
+      ],
+      "sees": "A small tip says that Cmd-E opens the export dialog.",
+      "anchor": "export-menu"
+    },
+    {
+      "id": "failed",
+      "label": "Export failed",
+      "kind": "atomic",
+      "status": "new",
+      "parent": "export",
+      "surfaces": [
+        "alert"
+      ],
+      "sees": "An alert says why the export stopped.",
+      "anchor": "exporting",
+      "edge": true
+    }
   ],
   "transitions": [
-    { "from": "report-page", "to": "export-menu", "event": "Export", "by": "user" },
-    { "from": "export-menu", "to": "exporting", "event": "PDF", "by": "user" },
-    { "from": "exporting", "to": "done", "event": "file written", "by": "system" },
-    { "from": "exporting", "to": "failed", "event": "disk full", "by": "system" },
-    { "from": "failed", "to": "report-page", "event": "OK", "by": "user" }
+    {
+      "from": "idle",
+      "to": "export-menu",
+      "event": "Export",
+      "by": "user",
+      "status": "exists"
+    },
+    {
+      "from": "idle",
+      "to": "shortcut",
+      "event": "press Cmd-E",
+      "by": "user",
+      "trigger": true,
+      "status": "new"
+    },
+    {
+      "from": "shortcut",
+      "to": "export-dialog",
+      "event": "Enter",
+      "by": "user",
+      "status": "new"
+    },
+    {
+      "from": "export-menu",
+      "to": "export-dialog",
+      "event": "PDF",
+      "by": "user",
+      "status": "new"
+    },
+    {
+      "from": "export-dialog",
+      "to": "exporting",
+      "event": "Save",
+      "by": "user",
+      "guard": "the name is free and the disk has room",
+      "via": "ready",
+      "branch": "Yes",
+      "status": "new"
+    },
+    {
+      "from": "export-dialog",
+      "to": "failed",
+      "event": "Save",
+      "by": "system",
+      "guard": "the disk is full",
+      "via": "ready",
+      "branch": "No",
+      "status": "new"
+    },
+    {
+      "from": "exporting",
+      "to": "done",
+      "event": "file written",
+      "by": "system",
+      "status": "new"
+    },
+    {
+      "from": "failed",
+      "to": "idle",
+      "event": "OK",
+      "by": "user",
+      "status": "new"
+    },
+    {
+      "from": "export",
+      "to": "idle",
+      "event": "press Esc",
+      "by": "user",
+      "global": true,
+      "status": "new"
+    }
   ],
-  "main": [{ "id": "report-page" }, { "id": "export-menu", "via": "Export" }, { "id": "exporting", "via": "PDF" }, { "id": "done", "via": "file written" }],
-  "phases": [{ "label": "Export", "main": ["report-page", "export-menu", "exporting", "done"] }],
-  "flows": [
-    { "id": "f-export", "title": "Export as PDF", "why": "The main path works.", "steps": ["report-page", "export-menu", "exporting", "done"] },
-    { "id": "f-full", "title": "The disk is full", "why": "A failed export says why.", "steps": ["report-page", "export-menu", "exporting", "failed", "report-page"] }
+  "main": [
+    {
+      "id": "idle"
+    },
+    {
+      "id": "export-menu",
+      "via": "Export"
+    },
+    {
+      "id": "export-dialog",
+      "via": "PDF"
+    },
+    {
+      "id": "ready",
+      "via": "Save"
+    },
+    {
+      "id": "exporting",
+      "via": "Yes"
+    },
+    {
+      "id": "done",
+      "via": "file written"
+    }
+  ],
+  "phases": [
+    {
+      "label": "Start",
+      "main": [
+        "idle",
+        "export-menu",
+        "export-dialog"
+      ]
+    },
+    {
+      "label": "Export",
+      "main": [
+        "ready",
+        "exporting",
+        "done"
+      ]
+    }
   ],
   "decisions": [
-    { "id": "d-formats", "question": "Which formats can the person export?", "kind": "rule", "lead": true, "options": ["PDF only", "PDF and CSV", "PDF, CSV and XLSX"], "pick": "PDF and CSV", "why": "CSV covers spreadsheets with no new library.", "state_ids": ["export-menu"] },
-    { "id": "d-keep", "question": "Does the app keep a copy of each export?", "kind": "data", "lead": true, "options": ["No copy", "A copy for 30 days"], "pick": "No copy", "why": "Nothing new to store or delete.", "state_ids": ["done"] },
-    { "id": "d-button", "question": "What does the button say?", "kind": "words", "options": ["Export", "Download"], "pick": "Export", "why": "It matches the menu.", "state_ids": ["report-page"] },
-    { "id": "d-where", "question": "Where does the file go?", "kind": "where", "options": ["The Downloads folder", "Ask each time"], "pick": 0, "why": "One less dialog.", "state_ids": ["done"] }
+    {
+      "id": "d-formats",
+      "question": "Which formats can the person export?",
+      "kind": "rule",
+      "lead": true,
+      "options": [
+        "PDF only",
+        "PDF and CSV",
+        "PDF, CSV and XLSX"
+      ],
+      "pick": "PDF and CSV",
+      "why": "CSV covers spreadsheets with no new library.",
+      "state_ids": [
+        "export-menu"
+      ]
+    },
+    {
+      "id": "d-button",
+      "question": "What does the button say?",
+      "kind": "words",
+      "options": [
+        "Export",
+        "Download"
+      ],
+      "pick": "Export",
+      "why": "It matches the menu.",
+      "state_ids": [
+        "idle"
+      ]
+    },
+    {
+      "id": "d-eng-writer",
+      "question": "Which code writes the PDF?",
+      "kind": "architecture",
+      "options": [
+        "A library",
+        "A print-to-file call"
+      ],
+      "pick": 0,
+      "why": "A library gives the same file on every machine.",
+      "state_ids": [
+        "exporting"
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "id": "x-dana",
+      "title": "Dana exports the Q3 report",
+      "who": "Dana Reyes, a finance analyst",
+      "setup": "Friday, 4:50 pm. Dana must send the Q3 revenue report to her manager before she leaves.",
+      "why": "The main path works for a person with a real report.",
+      "data": {
+        "file": "Q3-revenue.pdf",
+        "rows": "1,284 rows"
+      },
+      "steps": [
+        {
+          "state": "idle",
+          "says": "Dana opens the Q3 revenue report. It has 1,284 rows.",
+          "topics": [
+            "d-button"
+          ]
+        },
+        {
+          "state": "export-menu",
+          "says": "She presses Export and sees PDF and CSV.",
+          "topics": [
+            "d-formats"
+          ]
+        },
+        {
+          "state": "export-dialog",
+          "says": "She picks PDF. The dialog offers the name Q3-revenue.pdf."
+        },
+        {
+          "state": "ready",
+          "says": "The app finds the name free and 2 GB of space."
+        },
+        {
+          "state": "exporting",
+          "says": "A bar fills in 3 seconds.",
+          "topics": [
+            "r-speed"
+          ]
+        },
+        {
+          "state": "done",
+          "says": "The message says Q3-revenue.pdf is saved. She presses Show file.",
+          "topics": [
+            "r-menu"
+          ]
+        }
+      ]
+    }
+  ],
+  "understood": [
+    {
+      "id": "u1",
+      "short": "Export from the report page",
+      "text": "A person who looks at a report can save it as a file from the same page."
+    },
+    {
+      "id": "u2",
+      "short": "PDF first, CSV with it",
+      "text": "The first release writes PDF and CSV. Other formats come later."
+    }
+  ],
+  "requirements": [
+    {
+      "id": "r-menu",
+      "kind": "functional",
+      "text": "The report page has an Export button that lists PDF and CSV.",
+      "how": "proof",
+      "steps": [],
+      "states": [
+        "export-menu"
+      ]
+    },
+    {
+      "id": "r-speed",
+      "kind": "nonfunctional",
+      "text": "A report of 10,000 rows exports in under 5 seconds.",
+      "how": "test",
+      "steps": [],
+      "states": [
+        "exporting"
+      ]
+    }
+  ],
+  "work": [
+    {
+      "id": "w-writer",
+      "title": "Export writer: PDF and CSV",
+      "owns": [
+        "src/export/writer.py",
+        "tests/test_writer.py"
+      ],
+      "interface": "def export(report, format) -> Path",
+      "size": "1 PR",
+      "tests": "A PDF and a CSV of a 3-row report.",
+      "notes": "One function for both formats.",
+      "states": [
+        "exporting"
+      ]
+    }
   ]
 }

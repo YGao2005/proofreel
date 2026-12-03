@@ -8,58 +8,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>/*CSS*/</style>
-<div class="app left-open" id="app">
-  <div class="canvas" id="canvas">
-    <svg id="chart" role="group" aria-label="/*BRAND*/ statechart"></svg>
-    <div class="loading" id="loading">Laying out the states…</div>
-  </div>
-
-  <header class="float topbar">
-    <div class="brand"><span class="mark">proofreel</span><span class="sl">/</span><h1>/*BRAND*/</h1></div>
-    <div class="search" role="search">
-      <i data-i="search"></i>
-      <input id="q" type="text" placeholder="Find a state" autocomplete="off" aria-label="Find a state" aria-controls="results">
-      <kbd>/</kbd>
-      <div class="results" id="results" role="listbox" hidden></div>
-    </div>
-    <div class="tb-right">
-      <span class="seg" id="color" role="group" aria-label="Show the spec or what was built"><button data-c="spec" aria-pressed="true">Spec</button><button data-c="built" aria-pressed="false">Built</button></span>
-      <button class="btn primary" id="reviewb"><span>Review</span><span class="prog" id="prog"></span></button>
-    </div>
+<div class="app">
+  <div class="canvas" id="canvas"><svg id="chart" role="group" aria-label="Flow chart"></svg><div class="loading" id="loading">Laying out the states…</div></div>
+  <header class="top">
+    <div class="brand"><span class="mark">proofreel</span><h1>/*BRAND*/</h1></div>
+    <span class="seg" id="mode" role="group" aria-label="Mode"><button data-m="plan" aria-pressed="true">Plan</button><button data-m="review" aria-pressed="false">Review</button></span>
+    <span class="grow"></span>
+    <button class="ib" id="fit" aria-label="Fit all screens" title="Fit all screens"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
   </header>
-
-  <button class="btn openleft float" id="openleft" aria-label="Show flows and decisions"><i data-i="panel"></i>Flows</button>
-  <aside class="float left" id="left" aria-label="Flows and decisions">
-    <div class="phead" id="lhead"></div>
-    <div class="pbody" id="lbody"></div>
-  </aside>
-
-  <aside class="float right" id="right" aria-label="Details">
-    <div class="phead" id="rhead"><span class="grow" id="rtitle"></span><button class="btn small icon ghost" id="rclose" aria-label="Close"><i data-i="x"></i></button></div>
-    <div class="pbody" id="rbody"></div>
-  </aside>
-
-  <div class="float mini" id="mini" aria-label="Map of the whole chart; click to move there"><svg id="minisvg"></svg></div>
-  <div class="float tools" role="toolbar" aria-label="View">
-    <button class="btn" id="zin" aria-label="Zoom in" title="Zoom in"><i data-i="plus"></i></button>
-    <button class="btn" id="zout" aria-label="Zoom out" title="Zoom out"><i data-i="minus"></i></button>
-    <button class="btn" id="zfit" aria-label="Fit the chart" title="Fit the chart"><i data-i="fit"></i></button>
-    <hr>
-    <button class="btn" id="fold" aria-label="Open all groups" title="Open all groups"><i data-i="unfold"></i></button>
-    <button class="btn" id="keyb" aria-label="Show the key" aria-pressed="false" title="Key"><i data-i="key"></i></button>
-  </div>
-  <div class="float keypop" id="keypop" hidden></div>
-
-  <div class="float player" id="player" role="group" aria-label="Flow player">
-    <button class="btn icon small ghost" id="play" aria-label="Play"><i data-i="play"></i></button>
-    <span class="time" id="ptime">0:00</span>
-    <div class="scrub" id="scrub"><div class="trk"></div><div class="fill" id="pfill"></div><span id="ticks"></span><span class="knob" id="pknob"></span></div>
-    <span class="pctl"><button class="btn icon small ghost" id="prev" aria-label="Previous state"><i data-i="prev"></i></button><button class="btn icon small ghost" id="next" aria-label="Next state"><i data-i="next"></i></button><button class="btn small ghost" id="speed">1×</button></span>
-  </div>
+  <div class="legend" aria-label="Key"><span><svg width="26" height="14"><rect x="1" y="2" width="24" height="10" rx="5" class="lg-term"/></svg>Start / End</span><span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="3" class="lg-box"/></svg>Screen</span><span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="1" class="lg-proc"/><path d="M5 1V13M17 1V13" class="lg-proc"/></svg>System step</span><span><svg width="20" height="16"><polygon points="1,8 10,1 19,8 10,15" class="lg-box"/></svg>Decision</span><span><svg width="26" height="14"><rect x="1" y="2" width="24" height="10" rx="5" class="lg-in"/></svg>Way in</span><span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="3" class="lg-more"/><rect x="3.5" y="3.5" width="15" height="7" rx="2" class="lg-more"/></svg>Edge cases</span></div>
+  <aside class="side" id="side" aria-label="Plan"><nav class="ptabs" id="tabs" role="tablist" aria-label="Plan parts"></nav><div class="sbody" id="sbody"></div><footer class="sfoot" id="sfoot"></footer></aside>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
-<template id="stage-tpl"><div class="stage"><div class="fit"></div><div class="ptr"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M2 1 L2 15 L6 11.5 L9 17 L11.5 16 L8.6 10.5 L14 10.5 Z" fill="#fff" stroke="#111" stroke-width="1.2" stroke-linejoin="round"/></svg></div><div class="ripple"></div><button class="src" aria-label="Switch between spec and built"></button><div class="cap"></div><button class="big" aria-label="Show the screen large"><i data-i="expand"></i></button></div></template>
 <script type="application/json" id="machine">/*DATA*/</script>
+<script type="application/json" id="built">null</script>
 <script>/*KIT*/</script>
 <script>/*SCREENS*/</script>
 <script>/*DECISIONS*/</script>

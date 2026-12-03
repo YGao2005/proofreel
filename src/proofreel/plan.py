@@ -1,8 +1,8 @@
 """A feature plan: a statechart that a person reviews before an agent builds the feature (docs/plans.md).
 
 A plan folder holds machine.json (docs/plan-format.md), and can hold screens.js and decisions.js. The page shows the
-chart; the person's answers are documents keyed like the page's own store: d-<decision> {choice, note},
-s-<state> {note}, and review {note}.
+chart; the person's answers are documents keyed <kind>:<id>: decision {choice, note}, understood, example, work,
+requirement, and state {note}, and review {note, approved}.
 """
 
 import html
@@ -16,7 +16,12 @@ from . import Problem
 
 ASSETS = resources.files("proofreel")
 FILES = ("machine.json", "screens.js", "decisions.js")
-NEEDS = ("id", "title", "states", "transitions", "main", "phases", "flows", "decisions")
+NEEDS = ("id", "title", "brand", "states", "transitions", "main", "phases", "decisions", "examples", "understood",
+         "requirements", "work")
+LISTS = {"understood": "understood", "example": "examples", "decision": "decisions", "work": "work",
+         "requirement": "requirements", "state": "states"}
+SHORT = 60
+NOTE_ORDER = ("understood", "example", "decision", "work", "requirement", "state")
 NOTE_MAX = 4000
 BUILD = "build it by your repo's rules"
 VOID = '\'<div class="scr void"></div>\''
@@ -41,6 +46,28 @@ def load(folder):
         if not d.get("id") or not d.get("question") or len(d.get("options", [])) < 2:
             raise Problem(f"Decision {d.get('id', '?')} in {path} needs an id, a question, and two or more options.")
         pick_of(d)
+    states = {s["id"]: s for s in machine["states"]}
+
+    def need(owner, field, value):
+        if value not in states:
+            raise Problem(f"The {field} of {owner} in {path} is {value!r}, and the plan has no such state.")
+
+    for t in machine["transitions"]:
+        owner = f"a transition from {t.get('from')!r} to {t.get('to')!r}"
+        need(owner, "from", t.get("from"))
+        need(owner, "to", t.get("to"))
+        if t.get("via") and states.get(t["via"], {}).get("kind") != "decision":
+            raise Problem(f"The via of {owner} in {path} is {t['via']!r}, and the plan has no such decision state.")
+    for m in machine["main"]:
+        need("a main step", "id", m.get("id"))
+    if not machine["examples"]:
+        raise Problem(f"{path} has no example. A plan needs one example: a person who goes through the flow.")
+    for x in machine["examples"]:
+        for step in x.get("steps", []):
+            need(f"example {x.get('id')}", "state", step.get("state"))
+    for r in machine["requirements"]:
+        for state in r.get("states", []):
+            need(f"requirement {r.get('id')}", "state", state)
     return machine
 
 
@@ -76,16 +103,19 @@ def read(folder, name):
 
 def answer(machine, answers, key, patch):
     """The answers with one document changed. Problem for a key or a field that the plan does not have."""
-    decisions = {d["id"]: d for d in machine["decisions"]}
-    if key != "review" and key not in decisions and key not in {f"s-{s['id']}" for s in machine["states"]}:
-        raise Problem(f"The plan has no decision or state {key}.")
+    kind, _, id = key.partition(":")
+    items = {x["id"]: x for x in machine[LISTS[kind]]} if kind in LISTS else {}
+    if key != "review" and id not in items:
+        raise Problem(f"The plan has no {kind if kind in LISTS else 'answer'} {id or key}.")
     doc = dict(answers.get(key) or {})
     for field, value in patch.items():
         if field == "note" and isinstance(value, str) and len(value) <= NOTE_MAX:
             doc["note"] = value.strip()
-        elif field == "choice" and key in decisions and (value is None or (
-                isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(decisions[key]["options"]))):
+        elif field == "choice" and kind == "decision" and (value is None or (
+                isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(items[id]["options"]))):
             doc["choice"] = value
+        elif field == "approved" and key == "review" and isinstance(value, bool):
+            doc["approved"] = value
         else:
             raise Problem(f"{key} cannot take {field} {str(value)[:40]!r}.")
     return {**answers, key: {**doc, "at": int(time.time() * 1000)}}
@@ -100,14 +130,14 @@ def status(decision, doc):
 
 
 def open_calls(machine, answers):
-    return [d for d in machine["decisions"] if status(d, answers.get(d["id"])) == "open"]
+    return [d for d in machine["decisions"] if status(d, answers.get(f"decision:{d['id']}")) == "open"]
 
 
 def told(machine, answers):
     """The answers in one line: the calls, the other changed picks, the notes, and how many went as recommended."""
-    calls, changed, notes, kept = [], [], [], 0
+    calls, changed, kept = [], [], 0
     for d in machine["decisions"]:
-        doc, options = answers.get(d["id"]) or {}, d["options"]
+        doc, options = answers.get(f"decision:{d['id']}") or {}, d["options"]
         st, rec = status(d, doc), options[pick_of(d)]
         said = {"open": "open", "comment": "no pick", "agreed": rec, "default": rec,
                 "changed": f"{options[doc.get('choice') or 0]} (recommended: {rec})"}[st]
@@ -117,16 +147,23 @@ def told(machine, answers):
             changed.append(f"{d['id']} = {said}")
         else:
             kept += 1
-        if doc.get("note"):
-            notes.append(f"{d['id']} {quote(doc['note'])}")
-    for s in machine["states"]:
-        if note := (answers.get(f"s-{s['id']}") or {}).get("note"):
-            notes.append(f"state {s['id']} ({s.get('label', s['id'])}) {quote(note)}")
+    notes = []
+    for kind in NOTE_ORDER:
+        for x in machine[LISTS[kind]]:
+            if note := (answers.get(f"{kind}:{x['id']}") or {}).get("note"):
+                notes.append(f'{kind} {x["id"]} ("{label_of(kind, x)}") {quote(note)}')
     if note := (answers.get("review") or {}).get("note"):
         notes.append(f"plan {quote(note)}")
     parts = [f"Calls: {'; '.join(calls)}" if calls else "", f"Changed: {'; '.join(changed)}" if changed else "",
              f"Notes: {'; '.join(notes)}" if notes else "", f"Recommended picks accepted for {kept} others" if kept else ""]
     return ". ".join(p for p in parts if p)
+
+
+def label_of(kind, x):
+    """The short name of an item, for the agent."""
+    text = {"understood": x.get("short"), "example": x.get("title"), "decision": x.get("question"), "work": x.get("title") or x.get("goal"),
+            "requirement": x.get("text"), "state": x.get("label")}[kind] or x["id"]
+    return text if len(text) <= SHORT else text[:SHORT - 1].rstrip() + "…"
 
 
 def quote(text):
