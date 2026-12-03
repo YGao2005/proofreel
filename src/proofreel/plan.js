@@ -2,7 +2,7 @@
   try { const th = new URLSearchParams(location.search).get("theme"); if (th) document.documentElement.dataset.theme = th; } catch (e) { }
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const M = JSON.parse($("#machine").textContent), B = JSON.parse($("#built").textContent || "null");
+  const M = JSON.parse($("#machine").textContent), B = JSON.parse($("#built").textContent || "null"), CH = JSON.parse($("#checks").textContent || "[]");
   const S = new Map(M.states.map(s => [s.id, s]));
   const kids = new Map();
   for (const s of M.states) if (s.parent) { if (!kids.has(s.parent)) kids.set(s.parent, []); kids.get(s.parent).push(s.id); }
@@ -27,7 +27,7 @@
   const reqsOn = id => M.requirements.filter(r => (r.states || []).some(s => rep(s) === id));
   const STEPS = new Map((B?.steps || []).map(s => [s.key, s]));
   const FR = new Map();
-  (B?.steps || []).forEach(st => (st.plan || []).forEach(id => { if (!FR.has(id)) FR.set(id, []); FR.get(id).push(st); }));
+  (B?.steps || []).forEach(st => (st.states || []).forEach(id => { if (!FR.has(id)) FR.set(id, []); FR.get(id).push(st); }));
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, attrs = {}, text) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text != null) n.textContent = text; return n; };
   const IC = {
@@ -456,10 +456,10 @@
   }));
   const crop = (html, box = [0, 0, 640, 400]) => `<div class="crop" data-crop="${box.join(",")}"><div class="cin">${html}</div></div>`;
   const TABS = [
-    { id: "summary", t: "Summary", keys: k => k.startsWith("understood:") },
+    { id: "summary", t: "Summary", keys: k => k.startsWith("understood:") || k.startsWith("scale:") },
     { id: "examples", t: "Examples", keys: k => k.startsWith("example:") },
     { id: "product", t: "Product", keys: k => k.startsWith("decision:") && !k.startsWith("decision:d-eng-") },
-    { id: "code", t: "Code", keys: k => k.startsWith("decision:d-eng-") || k.startsWith("work:") },
+    { id: "code", t: "Code", keys: k => k.startsWith("decision:d-eng-") || k.startsWith("module:") || k.startsWith("work:") },
     { id: "checks", t: "Checks", keys: k => k.startsWith("requirement:") },
   ];
   const noteBox = key => `<textarea class="note" data-note="${key}" rows="2" placeholder="Comment for Claude. Empty means fine.">${esc(FB.draftOf(key))}</textarea>`;
@@ -490,6 +490,7 @@
       ${where(d.state_ids || [])}`;
     return item("decision:" + d.id, head, body, d.state_ids || []);
   };
+  const capOf = s => esc(s.caption) + (s.note ? ` <small class="meta">${esc(s.note)}</small>` : "");
   const statusIcon = st => `<i class="rs r-${st}" title="${RS[st]}">${st === "passed" ? icon("check") : st === "failed" ? "!" : "–"}</i>`;
   const stepStatus = s => !s ? "open" : s.ok === true ? "passed" : s.ok === false ? "failed" : "shown";
   const reqItem = r => {
@@ -498,7 +499,7 @@
     const body = () => {
       const steps = (r.steps || []).map(k => ({ k, s: STEPS.get(k) }));
       return `<p class="ctx">${HOWL[r.how]}</p>
-        ${steps.length ? `<ol class="steps">${steps.map(({ k, s }) => `<li>${statusIcon(stepStatus(s))}<span>${esc(s?.caption || k)}</span></li>`).join("")}</ol>` : ""}
+        ${steps.length ? `<ol class="steps">${steps.map(({ k, s }) => `<li>${statusIcon(stepStatus(s))}<span>${(s ? capOf(s) : esc(k))}</span></li>`).join("")}</ol>` : ""}
         ${where(r.states || [])}`;
     };
     return item("requirement:" + r.id, head, body, r.states || []);
@@ -516,8 +517,28 @@
   const workItem = w => {
     const head = `<span class="wn">${M.work.indexOf(w) + 1}</span><span class="ht"><b>${esc(wTitle(w))}</b></span>${w.size ? `<span class="how">${esc(w.size)}</span>` : ""}`;
     const body = () => `${w.depends?.length ? `<p class="meta">After ${w.depends.map(id => esc(wTitle(M.work.find(o => o.id === id) || { id }).split(":")[0])).join(", ")}</p>` : ""}${w.notes ? `<p class="ctx">${esc(w.notes)}</p>` : ""}${w.owns?.length ? `<h4>Files</h4><ul class="files">${w.owns.map(o => `<li>${esc(o)}</li>`).join("")}</ul>` : ""}
-      ${w.interface ? `<h4>Interface</h4><pre>${esc(w.interface)}</pre>` : ""}${w.tests ? `<h4>Tests</h4><p class="ctx">${esc(w.tests)}</p>` : ""}${where(w.states || [])}`;
+      ${w.interface ? `<h4>Interface</h4><pre>${esc(w.interface)}</pre>` : ""}${w.tests ? `<h4>Tests</h4><p class="ctx">${esc(w.tests)}</p>` : ""}${w.modules?.length ? `<h4>Builds modules</h4><ul class="files">${w.modules.map(id => `<li>${esc(M.modules?.find(m => m.id === id)?.job || id)}</li>`).join("")}</ul>` : ""}${where(w.states || [])}`;
     return item("work:" + w.id, head, body, w.states || []);
+  };
+  const ASKS = [["job", "The general job"], ["callers", "Next callers"], ["load", "At 1M users"], ["implied", "What it implies"]];
+  const beyond = () => (M.scale || []).length ? `<section><h3>Beyond what you asked</h3><p class="lede">What I checked past your words. Click a line that is off.</p>${ASKS.map(([ask, title]) => {
+    const list = M.scale.filter(s => s.ask === ask);
+    return list.length ? `<h4 class="sub">${title}</h4>${list.map(s => line("scale:" + s.id, `<span class="ud">${esc(s.text)}</span>${s.decision ? ` <button class="lnk" data-dec="${esc(s.decision)}">Your call${icon("arrow")}</button>` : ""}`)).join("")}` : "";
+  }).join("")}</section>` : "";
+  const checkResult = () => {
+    if (!CH.length) return `<section><p class="pcheck">${icon("check")}Plan check passed</p></section>`;
+    const gates = [...new Set(CH.map(p => p.gate))];
+    return `<section class="ask"><h3>Plan check <span class="n">${CH.length} problem${CH.length > 1 ? "s" : ""}</span></h3>${gates.map(g => `<h4 class="sub">${esc(g)}</h4><ul class="plist">${CH.filter(p => p.gate === g).map(p => `<li><b>${esc(p.id)}</b> ${esc(p.problem)}</li>`).join("")}</ul>`).join("")}</section>`;
+  };
+  const moduleItem = m => {
+    const head = `<span class="ht"><b>${esc(m.job)}</b></span><span class="how">${esc(m.owner)}</span>`;
+    const list = (title, xs) => xs?.length ? `<h4>${title}</h4><ul class="files">${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    const body = () => `<h4>Interface</h4><pre>${esc(m.interface)}</pre><h4>Hides</h4><p class="ctx">${esc(m.hides)}</p>${m.why ? `<p class="ctx"><b>${esc(m.owner === "new" ? "Why new" : "Why reused")}:</b> ${esc(m.why)}</p>` : ""}
+      ${list("Callers", m.callers)}${list("Next callers", m.next_callers)}
+      ${m.twice ? `<h4>Two shapes, one kept</h4><p class="ctx">A: ${esc(m.twice.a)}</p><p class="ctx">B: ${esc(m.twice.b)}</p><p class="ctx"><b>Kept:</b> ${esc(m.twice.kept)}</p>` : ""}
+      ${m.stores ? `<h4>Stores</h4><p class="ctx">${esc(m.stores.what || "")}</p><p class="meta">Growth: ${esc(m.stores.growth || "")} · Kept: ${esc(m.stores.retention || "")}</p>` : ""}
+      ${list("Calls", (m.calls || []).map(c => `${c.to}: ${c.cost}`))}`;
+    return item("module:" + m.id, head, body, []);
   };
   const ACROSS = "Across the flow";
   const phaseOf = ids => { for (const id of ids || []) { const p = L.phases.find(ph => ph.ids.includes(rep(id))); if (p) return p.label; } return ACROSS; };
@@ -539,12 +560,14 @@
         if (!B?.steps) return `<section><h2>Nothing is built yet</h2><p class="lede">When a build run is attached, this tab shows which checks passed and which screens failed.</p></section>`;
         const ids = [...L.pos.keys()].filter(id => S.get(id) && !isDec(id)), bad = ids.filter(id => verdict(id) === "bad"), none = ids.filter(id => verdict(id) === "away");
         const by = st => M.requirements.filter(r => reqStatus(r) === st).length;
-        return `<section><h2>Build ${esc(B?.run?.commit || "")}</h2><p class="lede">${B?.run?.works || 0} proof checks passed, ${B?.run?.problems || 0} failed, ${B?.run?.shown || 0} only shown.</p>
+        const n = ok => B.steps.filter(s => s.ok === ok).length;
+        return `<section><h2>Build</h2><p class="lede">${n(true)} proof checks passed, ${n(false)} failed, ${n(null)} only shown.</p>
           <div class="glance">${glance("checks", "Checks", `${by("passed")} passed · ${by("open") + by("shown")} not proven`, by("failed") ? `${by("failed")} failed` : "")}</div></section>
           ${bad.length ? `<section><h3>Screens that failed <span class="n">${bad.length}</span></h3>${chips(bad)}</section>` : ""}
           ${none.length ? `<section><h3>Screens no proof reached <span class="n">${none.length}</span></h3>${chips(none)}</section>` : ""}`;
       }
       return `<section><h2>What I understood</h2><p class="lede">Click a line that is off and say what is wrong.</p>${M.understood.map((u, i) => line("understood:" + u.id, `<b class="uh"><span>${i + 1}</span>${esc(u.short || "")}</b><span class="ud">${esc(u.text)}</span>`)).join("")}</section>
+        ${beyond()}
         <section><h3>The plan</h3><div class="glance">
           ${glance("examples", "Examples", `${(M.examples || []).map(x => x.who.split(" ")[0]).join(", ")} walk${(M.examples || []).length === 1 ? "s" : ""} the flow, step by step`)}
           ${glance("product", "Product", `${CALLS.length} calls · ${CALLS.filter(d => groupOf(d) === "done").length} decided by you`, OPEN.length ? `${OPEN.length} for you` : "")}
@@ -562,8 +585,8 @@
     },
     code() {
       const by = g => ENG.filter(d => groupOf(d) === g);
-      return `<p class="lede tl">How it is built. I make these calls; they are here so you can see them.</p>
-        ${group("My choices", [...by("open"), ...by("mine")], decision, "", byPhase(decIds))}${group("Decided with you", by("done"), decision)}${group("Build order", M.work || [], workItem, "Each package is one PR with its own tests.")}`;
+      return `${checkResult()}<p class="lede tl">How it is built. I make these calls; they are here so you can see them.</p>
+        ${group("My choices", [...by("open"), ...by("mine")], decision, "", byPhase(decIds))}${group("Decided with you", by("done"), decision)}${group("Modules", M.modules || [], moduleItem, "Each module hides one decision behind a small interface.")}${group("Build order", M.work || [], workItem, "Each package is one PR with its own tests.")}`;
     },
     checks() {
       if (state.mode === "review") return ["failed", "open", "shown", "passed"].map(st => group(RS[st], M.requirements.filter(r => reqStatus(r) === st), reqItem)).join("");
@@ -593,7 +616,7 @@
     const outs = [...new Map(M.transitions.filter(t => rep(t.from) === id && rep(t.to) !== id && S.get(rep(t.to))).map(t => [rep(t.to), t])).values()];
     return `<div class="big">${shot ? `<img src="${esc(shot.img)}" alt="">` : `<div class="bmock"><div class="cin">${Screens.html(id)}</div></div>${state.mode === "review" ? `<span class="nopic">No picture: plan mock</span>` : ""}`}</div>
       <section><h2>${esc(s.label)}</h2><p class="meta">${esc(subOf(id))}</p>${s.sees ? line("state:" + id, esc(s.sees)) : ""}
-        ${state.mode === "review" ? fr.length ? `<ol class="steps">${fr.map(f => `<li>${statusIcon(stepStatus(f))}<span>${esc(f.caption)}</span></li>`).join("")}</ol>` : `<p class="lede">No proof step reaches this screen yet.</p>` : ""}</section>
+        ${state.mode === "review" ? fr.length ? `<ol class="steps">${fr.map(f => `<li>${statusIcon(stepStatus(f))}<span>${capOf(f)}</span></li>`).join("")}</ol>` : `<p class="lede">No proof step reaches this screen yet.</p>` : ""}</section>
       ${group("Checks here", reqsOn(id), reqItem)}${state.mode === "plan" ? group("Product calls here", callsOn(id), decision) : ""}
       ${outs.length ? `<section><h3>Ways out</h3><div class="outs">${outs.map(t => `<button class="out" data-go="${rep(t.to)}"><span>${esc(t.event)}</span>${icon("arrow")}<b>${esc(S.get(rep(t.to)).label)}</b></button>`).join("")}</div></section>` : ""}`;
   }
@@ -621,6 +644,7 @@
     if (t.closest("[data-appr]")) { FB.set("review", { approved: !FB.get("review")?.approved }); return; }
     const go = t.closest("[data-go]"); if (go) { closeFlow(false); select(go.dataset.go); return; }
     const fit = t.closest("[data-fit]"); if (fit) { fitIds(JSON.parse(fit.dataset.fit)); return; }
+    const dec = t.closest("[data-dec]"); if (dec) { const id = dec.dataset.dec; state.tab = DX.get(id)?.eng ? "code" : "product"; closeFlow(false); state.sel = null; state.open = "decision:" + id; state.hot = null; paint(); renderSide(); return; }
     const pick = t.closest("[data-pick]"); if (pick) { const key = pick.closest(".it").dataset.k, j = +pick.dataset.pick, x = DX.get(key.slice(key.indexOf(":") + 1)); state.keep = true; FB.set(key, { choice: j === x.pick ? null : j }); return; }
     const pl = t.closest("[data-play]"); if (pl) { play(pl.dataset.play, +(pl.dataset.at || 0)); return; }
     if (t.closest("#back")) { closeFlow(false); select(null); return; }

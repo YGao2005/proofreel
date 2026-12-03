@@ -359,3 +359,6 @@ textarea.note:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent
 .exit{cursor:pointer}.exit .box{fill:var(--bg);stroke:var(--line-strong);stroke-dasharray:3 3}.exit text{font:500 11px var(--mono);fill:var(--fg-2)}
 .exit:hover .box,.exit:focus-visible .box{stroke:var(--accent)}.exit:hover text{fill:var(--accent)}
 svg.far .exit{opacity:.13}
+
+.pcheck{display:flex;align-items:center;gap:8px;margin:12px 16px 0;color:var(--good);font-weight:600}
+.plist{margin:4px 0 8px;padding-left:18px;color:var(--fg-2);font-size:13px}.plist b{color:var(--fg-1);font-family:var(--mono);font-weight:500}
