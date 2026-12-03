@@ -42,7 +42,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Where a comment points, for the person: what was picked and the point in its picture.
 const spot = a => [a.label || a.tag || "The page", a.x !== undefined && a.y !== undefined ? `x ${a.x}, y ${a.y}` : ""].filter(Boolean).join(" · ");
 
-let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selected = null, mode = null, typed = "", planFrame = null;
+let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selected = null, mode = null, typed = "", planTold = null;
 // Comment mode: on or off, the open comment (a new pick, or a saved one by its number), and the list of comments.
 let commenting = false, draft = null, notesOpen = false;
 const drafts = {};
@@ -88,7 +88,7 @@ function renderItem() {
   renderQueue();
   renderBar(i);
   mainEl.replaceChildren();
-  planFrame = null;
+  planTold = null;
   if (!i) {
     mainEl.append(h("div", { class: "empty-pane" }, h("h1", { text: view === "waiting" ? "Nothing waits for you" : "No decisions sent yet" }),
       view === "waiting" ? h("p", {}, "An agent adds a proof with ", h("code", { text: "proofreel inbox add" }), ". It shows here.") : null));
@@ -101,19 +101,17 @@ function renderItem() {
       h("p", {}, "Change how long pages stay with ", h("code", { text: "proofreel clean --auto on --inbox-days N" }), ".")));
     return;
   }
-  const box = h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: `${i.url}?comments`, title: `${i.kind === "plan" ? "Plan" : "Review page"}: ${i.title}` });
-  mainEl.append(box);
-  planFrame = i.kind === "plan" ? { win: box.contentWindow, id: i.id, told: "" } : null;
+  mainEl.append(h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: `${i.url}?comments`, title: `${i.kind === "plan" ? "Plan" : "Review page"}: ${i.title}` }));
 }
 
 // A plan page runs in a sandboxed frame without the token: it sends its answers here, and this page saves them.
 const tellPlan = (i, hello) => {
-  planFrame.told = JSON.stringify(i.answers || {});
-  planFrame.win.postMessage({ proofreel: "plan", op: "answers", answers: i.answers || {}, drafts: hello ? drafts[i.id] || {} : null }, "*");
+  planTold = JSON.stringify(i.answers || {});
+  frame()?.contentWindow.postMessage({ proofreel: "plan", op: "answers", answers: i.answers || {}, drafts: hello ? drafts[i.id] || {} : null }, "*");
 };
 addEventListener("message", async ev => {
-  const m = ev.data, i = planFrame && list.find(x => x.id === planFrame.id);
-  if (!i || ev.source !== planFrame.win || m?.proofreel !== "plan") return;
+  const m = ev.data, i = current();
+  if (i?.kind !== "plan" || ev.source !== frame()?.contentWindow || m?.proofreel !== "plan") return;
   if (m.op === "hello") tellPlan(i, true);
   else if (m.op === "draft") { const d = drafts[i.id] ||= {}; if (m.text == null) delete d[m.key]; else d[m.key] = String(m.text); }
   else if (m.op === "set") {
@@ -319,7 +317,7 @@ async function refresh() {
     if (changed) tell();
   }
   const i = current();
-  if (planFrame && i?.id === planFrame.id && planFrame.told && JSON.stringify(i.answers || {}) !== planFrame.told) tellPlan(i);
+  if (i?.kind === "plan" && planTold !== null && JSON.stringify(i.answers || {}) !== planTold) tellPlan(i);
 }
 
 window.addEventListener("message", ev => {
