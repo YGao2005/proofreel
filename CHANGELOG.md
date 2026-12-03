@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.1
 
 - **Fix:** after an upgrade, the inbox server that still ran the old version kept serving it: on a 1.5.0 server, every plan pick read "Not saved". `inbox add` now restarts a server of another version.
 
