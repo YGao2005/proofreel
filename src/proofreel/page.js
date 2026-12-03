@@ -234,6 +234,13 @@ function render() {
   watchReview(r);
   const failures = [...new Set([...r.events.filter(e => e.ok === false && ["check", "wait"].includes(e.kind)).map(e => e.t), ...(Verdict.cause(r) ? [Verdict.cause(r).t] : [])])].sort((a, b) => a - b);
   const stepTimes = r.events.filter(e => e.kind === "step").map(e => e.t);
+  // The review inbox asks this when the person comments on the video: the run, the moment, and its step and state.
+  window.proofreelMoment = () => {
+    const real = Math.max(0, toReal(r, video.currentTime)), steps = r.events.filter(e => e.kind === "step" && e.t <= real);
+    const visit = MACHINE ? Machine.at(r, real) : null, step = steps[steps.length - 1];
+    return [`run ${run + 1} "${r.title}" at ${clock(real)}`, step ? `step ${steps.length} "${step.text}"` : "",
+      visit ? `state ${visit.name}` : ""].filter(Boolean).join(", ");
+  };
   keys = { video, play, jump,
     now: () => toReal(r, video.currentTime),
     steps: stepTimes, failures,

@@ -247,6 +247,7 @@ def up(name, display=None, memory=None, cpu=None, warmable=False):
     """Start a run VM from a state."""
     check_name(RUN, "run")
     info = state_info(name)
+    used(name)
     down()
     HOME.mkdir(parents=True, exist_ok=True)
     run = start(info, name, backend(info["backend"]).up(name, info, display, memory, cpu, warmable))
@@ -299,6 +300,8 @@ def down():
         recording.stop(error="The run VM was stopped (vm down) during the recording.")
     if CURRENT.exists():
         run = Run.load()
+        if run.get("state"):
+            used(run["state"])
         run.close()
         if run.get("pid"):
             subprocess.run(["kill", str(run["pid"])], capture_output=True)
@@ -313,6 +316,60 @@ def drop(name):
     for kind in [state_info(name)["backend"]] if path.exists() else ["tart", "qemu"]:
         backend(kind).drop(name)
     path.unlink(missing_ok=True)
+
+
+def used(name):
+    """Count a start, and the stop of a run VM, as a use of its state: the cleanup drops a child state that nobody used
+    for a week, and a run VM can stay up longer than that. The file time of the state is its last use. The built-in
+    browser state has no file, and none is made for it."""
+    try:
+        os.utime(STATES / f"{name}.json")
+    except OSError:
+        pass
+
+
+def records():
+    """The run records of every run name: agents run VMs side by side, each with its record <run>.json in the
+    proofreel home. It names the run VM (`vm`) and its state (`state`)."""
+    for path in HOME.glob("*.json"):
+        try:
+            run = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(run, dict):
+            yield run
+
+
+def in_use():
+    """The states that a run VM runs from, of any run name."""
+    return {run["state"] for run in records() if isinstance(run.get("state"), str)}
+
+
+def run_vms():
+    """The names of the run VMs that a run record names, running or not."""
+    return {run["vm"] for run in records() if isinstance(run.get("vm"), str)}
+
+
+def idle(days, since=0):
+    """The child states that nobody used for `days` (at least 1), counted from no earlier than `since` (when the
+    cleanup began to see starts): the states the cleanup drops. These stay: a root (made with `vm base`, since making
+    it again is slow or needs the image), a state that another state was made from, a state that a run VM runs from,
+    and a browser state (a small profile, whose sign-ins may need a person). So a chain that nobody uses goes from its
+    end, one state each time the cleanup runs."""
+    cutoff = time.time() - max(days, 1) * 86400
+    if since >= cutoff or not STATES.exists():
+        return []
+    infos = {}
+    for path in STATES.glob("*.json"):
+        try:
+            infos[path.stem] = (json.loads(path.read_text()), path.stat().st_mtime)
+        except (OSError, ValueError):
+            continue
+    parents = {info.get("parent") for info, _ in infos.values() if isinstance(info, dict)}
+    running = in_use()
+    return sorted(name for name, (info, last) in infos.items() if isinstance(info, dict) and last < cutoff
+                  and info.get("parent") in infos and info.get("parent") != name and name not in parents
+                  and name not in running and info.get("backend") != "chrome")
 
 
 def states():
