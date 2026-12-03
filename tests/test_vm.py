@@ -1,5 +1,7 @@
 import gzip
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -138,3 +140,37 @@ def test_a_warm_state_that_does_not_restore_is_deleted(home, tmp_path, monkeypat
 def test_the_qmp_socket_path_fits_a_unix_socket_in_a_deep_home(monkeypatch, tmp_path):
     monkeypatch.setattr(qemu, "FOLDER", tmp_path / ("deep" * 30))
     assert len(str(qemu.qmp_socket())) < 104
+
+
+def test_starting_a_state_counts_as_a_use_and_makes_no_file_for_the_browser(home, monkeypatch):
+    """The cleanup drops a child state that nobody started or saved for a week, by the time of its file."""
+    vm.write_state("app", parent="clean", backend="qemu", os="linux", user="u", password="p", warm=False)
+    then = time.time() - 30 * 86400
+    os.utime(vm.STATES / "app.json", (then, then))
+
+    class Backend:
+        up = staticmethod(lambda name, info, *_: {"vm": "r", "screen": "v"})
+        stop = staticmethod(lambda: None)
+
+    monkeypatch.setattr(vm, "backend", lambda kind: Backend)
+    monkeypatch.setattr(vm, "start", lambda info, name, fields: vm.Run({**fields, "state": name, "os": info["os"]}))
+    vm.up("app")
+    assert time.time() - (vm.STATES / "app.json").stat().st_mtime < 60
+    vm.used("web")
+    assert not (vm.STATES / "web.json").exists()
+
+
+def test_stopping_a_run_vm_counts_as_a_use_of_its_state(home, monkeypatch):
+    """A run VM can stay up longer than the cleanup's age: its state must not go the night it stops."""
+    vm.write_state("app", parent="clean", backend="qemu", os="linux", user="u", password="p", warm=False)
+    then = time.time() - 30 * 86400
+    os.utime(vm.STATES / "app.json", (then, then))
+    vm.CURRENT.write_text(json.dumps({"id": "r1", "state": "app", "backend": "qemu", "os": "linux"}))
+
+    class Backend:
+        stop = staticmethod(lambda: None)
+
+    monkeypatch.setattr(vm, "backend", lambda kind: Backend)
+    monkeypatch.setattr(vm.Run, "close", lambda self: None)
+    vm.down()
+    assert not vm.CURRENT.exists() and time.time() - (vm.STATES / "app.json").stat().st_mtime < 60

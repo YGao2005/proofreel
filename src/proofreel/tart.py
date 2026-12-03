@@ -1,12 +1,16 @@
 """The tart backend: macOS and Linux VMs in Tart (Apple Virtualization). A state is a Tart VM named pr-<state>."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import time
+from datetime import datetime
+from pathlib import Path
 
 from . import Problem
-from .vm import HOME, MACHINE, wait
+from .vm import HOME, MACHINE, NAME, wait
 
 PREFIX = "pr-"
 
@@ -21,6 +25,38 @@ def vms():
 
 def exists(name):
     return PREFIX + name in vms()
+
+
+def folder(machine):
+    """Where Tart keeps a VM: ~/.tart/vms/<machine>, or under TART_HOME."""
+    return Path(os.environ.get("TART_HOME") or Path.home() / ".tart") / "vms" / machine
+
+
+def leaked(days, named=()):
+    """The run VMs that nobody uses: Tart VMs named <run>.vm that are stopped, that no run record names (`named`), and
+    that nothing used for `days`: the later of Tart's Accessed time (the last start or clone) and the time of the disk
+    file. A VM with no Accessed time that can be read stays, since its age is not known."""
+    if not shutil.which("tart"):
+        return []
+    cutoff = time.time() - days * 86400
+    found = []
+    for machine, info in vms().items():
+        stem, _, end = machine.rpartition(".")
+        if end != "vm" or not NAME.fullmatch(stem) or machine in named:
+            continue
+        if info.get("Source") != "local" or info.get("Running") is not False or info.get("State") != "stopped":
+            continue
+        try:
+            used = [datetime.fromisoformat(info["Accessed"].replace("Z", "+00:00")).timestamp()]
+        except (KeyError, ValueError, AttributeError):
+            continue
+        try:
+            used.append((folder(machine) / "disk.img").stat().st_mtime)
+        except OSError:
+            pass
+        if max(used) < cutoff:
+            found.append(machine)
+    return sorted(found)
 
 
 def base(name, image):

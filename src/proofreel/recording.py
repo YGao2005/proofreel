@@ -172,15 +172,35 @@ def stop(error=None, plain=False, width=None, keep_frames=False):
     return summary
 
 
-def clean(days):
-    """Delete sessions older than `days` (at least 1), except the one recording now. Returns the deleted folders."""
+def old(days, keep=()):
+    """The sessions older than `days` (at least 1). Not one that a run name has not stopped (of any run name, since
+    agents record side by side), nor one that holds a path in keep."""
     cutoff = time.time() - max(days, 1) * 86400
-    keep = Path((unstopped() or {}).get("dir", "/")).resolve()
-    old = [f for f in SESSIONS.glob("*/") if f.resolve() != keep and f.stat().st_mtime < cutoff] \
-        if SESSIONS.exists() else []
-    for folder in old:
-        shutil.rmtree(folder)
-    return old
+    keep = [Path(p).resolve() for p in keep]
+    for pointer in {POINTER, *POINTER.parent.glob("*-session.json")}:
+        try:
+            keep.append(Path(json.loads(pointer.read_text())["dir"]).resolve())
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    found = []
+    for folder in SESSIONS.glob("*/") if SESSIONS.exists() else []:
+        try:
+            if folder.stat().st_mtime < cutoff and not any(p.is_relative_to(folder.resolve()) for p in keep):
+                found.append(folder)
+        except FileNotFoundError:
+            continue
+    return found
+
+
+def clean(days, keep=()):
+    """Delete the sessions older than `days`: see old. Returns the deleted folders. Another cleanup may delete the same
+    folder at the same moment, so a file that is gone already is no error."""
+    deleted = []
+    for folder in old(days, keep):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            deleted.append(folder)
+    return deleted
 
 
 def save_frame(image, path, reduce):

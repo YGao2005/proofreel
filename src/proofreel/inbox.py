@@ -251,8 +251,32 @@ def check(only_here=False):
 
 
 def listing():
-    return [f"{i['id']}  {'picked up' if i.get('picked') else 'decided' if i.get('decision') else 'waiting'}  "
-            f"{i['title']}  {i['from']}" for i in items()]
+    return [f"{i['id']}  {'picked up' if i.get('picked') else 'decided' if i.get('decision') else 'waiting'}"
+            f"{', page cleaned up' if i.get('cleaned') else ''}  {i['title']}  {i['from']}" for i in items()]
+
+
+def copy_of(item):
+    """The inbox's own copy of the item's page folder, or None. An item queued before the inbox kept copies (1.4.0)
+    shows the page from the agent's folder or a session, which is not the inbox's to delete."""
+    copy = (FOLDER / "pages" / item["id"]).resolve()
+    if copy.parent != (FOLDER / "pages").resolve() or not Path(item.get("page", "/")).resolve().is_relative_to(copy):
+        return None
+    return copy
+
+
+def stale(days):
+    """The items whose page copy can go: decided over `days` days ago (at least 1), and read by the agent."""
+    cutoff = time.time() - max(days, 1) * 86400
+    return [i for i in items() if i.get("decision") and i.get("picked") and i["decision"]["at"] < cutoff
+            and copy_of(i) and (not i.get("cleaned") or copy_of(i).exists())]
+
+
+def drop_page(item):
+    """Delete the page copy of an item and say so on it. The item keeps its decision and comments. A read item never
+    changes again (no undo, no comments, no second pick), so this write races with nothing."""
+    if copy := copy_of(item):
+        shutil.rmtree(copy, ignore_errors=True)
+    save({**item, "cleaned": item.get("cleaned") or int(time.time())})
 
 
 def hosts():

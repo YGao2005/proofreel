@@ -1,10 +1,22 @@
+import json
 import os
 import subprocess
 
 import pytest
 
-from proofreel import Problem, qemu, recording, vm
+from proofreel import Problem, cleanup, qemu, recording, vm
 from proofreel import chrome as runner
+
+
+@pytest.fixture(autouse=True)
+def no_auto_cleanup(tmp_path_factory, monkeypatch):
+    """The automatic cleanup is off in every test: a test that starts a recording or queues a page must not delete
+    sessions, inbox pages, or VM states in the real ~/.proofreel. A test of the cleanup turns it on in its own folder."""
+    folder = tmp_path_factory.mktemp("cleanup")
+    (folder / "settings.json").write_text(json.dumps({"auto": False}))
+    monkeypatch.setattr(cleanup, "SETTINGS", folder / "settings.json")
+    monkeypatch.setattr(cleanup, "STAMP", folder / "last-run")
+    monkeypatch.setattr(cleanup, "SINCE", folder / "states-since")
 
 
 @pytest.fixture

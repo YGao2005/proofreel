@@ -58,6 +58,20 @@ the item waits again. After the agent reads it, tell the agent the change yourse
 The inbox keeps a copy of each page (up to 500 MB) and every decision. Sent shows the page next to what you sent, so
 a later run in the same folder does not change it.
 
+## Cleanup
+
+Thirty days after a decision that the agent has read, the inbox deletes its copy of the page. The item stays in Sent
+with its decision and comments, and says that the page was cleaned up. An item that waits, or whose decision no agent
+has read, keeps its page. Sessions (the raw recordings in `~/.proofreel/sessions`) go after 7 days; the review
+folders and the inbox have their own copies. A session that an item not yet picked up was queued from stays. A VM
+state made from another state goes after 7 days with no start or save, unless a state was made from it or a run VM
+runs from it; a state made with `vm base`, and a browser state, stay. A Tart run VM that leaked goes after 1 day (see
+[VM states](vm-states.md)).
+
+This runs at most once a day, when a recording starts or a page is queued. `proofreel clean` runs it now.
+`proofreel clean --auto off` stops it, and `proofreel clean --auto on --days 14 --inbox-days 60 --state-days 14`
+changes the ages.
+
 ## From your phone
 
 1. Install Tailscale on the Mac and on the phone, and sign in to the same account.
