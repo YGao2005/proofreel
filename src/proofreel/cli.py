@@ -63,8 +63,9 @@
   plan build <folder> [--out FILE]                      Write the plan's page (default <folder>/plan.html).
   plan built <session> <folder>                         Write built.json from a rendered session: one step for each step
                                                         event, in the state that the session was in.
-  skill install [--to DIR]                              Copy the skill to ~/.agents/skills/proofreel (Codex, Antigravity,
-                                                        and Cursor read it), or to DIR/proofreel for another agent.
+  skill install [--to DIR]                              Copy the skills (proofreel, proofreel-plan, proofreel-build) to
+                                                        ~/.agents/skills (Codex, Antigravity, and Cursor read it), or to
+                                                        DIR for another agent.
   demo [dir]                                            Render a made-up session (no VNC needed).
   clean [--days 7] [--inbox-days 30] [--state-days 7] [--auto on|off]
                                                         Delete sessions older than --days, the page copies of sent
@@ -536,9 +537,9 @@ def parser():
     s = sub.add_parser("demo")
     s.add_argument("dir", nargs="?", default=str(recording.SESSIONS / "demo"))
     s.add_argument("--broken", action="store_true", help="type the name wrong, so the last check fails")
-    s = sub.add_parser("skill", help="copy the agent skill where a coding agent reads it")
+    s = sub.add_parser("skill", help="copy the agent skills where a coding agent reads them")
     s.add_argument("action", choices=["install"])
-    s.add_argument("--to", help="a folder; the skill goes to DIR/proofreel (default: ~/.agents/skills)")
+    s.add_argument("--to", help="a folder; each skill goes to DIR/<skill> (default: ~/.agents/skills)")
     s = sub.add_parser("stats")
     s.add_argument("session", nargs="?")
     s.add_argument("--json", action="store_true")
@@ -595,16 +596,18 @@ def parser():
     return p
 
 
-def install_skill(to):
-    """Copy the skill folder to to/proofreel, over an older copy. Returns the new folder."""
+def install_skills(to):
+    """Copy each skill folder (proofreel, proofreel-plan, proofreel-build) into to, over older copies. Returns the new folders."""
     import shutil
     here = Path(__file__).parent
-    source = next((p for p in (here / "skill", here.parents[1] / "skills" / "proofreel") if (p / "SKILL.md").exists()), None)
+    source = next((p for p in (here / "skills", here.parents[1] / "skills") if (p / "proofreel" / "SKILL.md").exists()), None)
     if not source:
         raise Problem("The skill files are missing from this install.")
-    target = Path(to or Path.home() / ".agents" / "skills").expanduser() / "proofreel"
-    shutil.copytree(source, target, dirs_exist_ok=True)
-    return target
+    root = Path(to or Path.home() / ".agents" / "skills").expanduser()
+    folders = [p for p in sorted(source.iterdir()) if (p / "SKILL.md").exists()]
+    for folder in folders:
+        shutil.copytree(folder, root / folder.name, dirs_exist_ok=True)
+    return [root / folder.name for folder in folders]
 
 
 def stats(a):
@@ -732,8 +735,8 @@ def command(argv):
         case "inbox": return inbox_command(a)
         case "plan": return plan_command(a)
         case "skill":
-            folder = install_skill(a.to)
-            return print(f"Wrote {folder}/SKILL.md\n"
+            folders = install_skills(a.to)
+            return print("".join(f"Wrote {folder}/SKILL.md\n" for folder in folders) +
                   "Codex, Antigravity, and Cursor read .agents/skills in a project and ~/.agents/skills.\n"
                   "Another agent: tell it to follow the skill at the path above.")
         case "demo":

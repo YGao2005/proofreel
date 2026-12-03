@@ -4,6 +4,8 @@ An agent can get a feature plan reviewed before it builds the feature. A plan is
 sees, the way through them, one example with real data, and the decisions that the agent needs. The person reviews it in
 the same inbox, with the same buttons, as a proof video.
 
+The agent writes the plan with the [proofreel-plan skill](../skills/proofreel-plan/SKILL.md) and its [design rules](../skills/proofreel-plan/design.md), and builds an approved plan with [proofreel-build](../skills/proofreel-build/SKILL.md). `proofreel skill install` copies all three.
+
 ## Add a plan
 
 A plan folder holds `machine.json` (the whole plan), and can hold `screens.js` and `decisions.js` ([Plan format](plan-format.md)).
@@ -94,5 +96,6 @@ decision (`POST /decide`). The same script saves to the artifact database on cla
 
 ## Plans and proofs together
 
-Plans and proofs are items in one list, and a *Plan* badge marks a plan. Later, a proof can name the plan states that
-it covers, and the plan's Review button can show the proof's frames.
+Plans and proofs are items in one list, and a *Plan* badge marks a plan. After the build, `proofreel plan built <session>
+<folder>` writes `built.json` from a proof session's state marks, and the plan's Review mode shows each state's frame
+next to its plan screen.

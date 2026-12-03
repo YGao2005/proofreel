@@ -50,7 +50,7 @@ A web app also needs Google Chrome. For native apps, add the VM tool for each gu
 | Agent | How |
 |---|---|
 | Claude Code | `/plugin marketplace add YGao2005/proofreel`, then `/plugin install proofreel@proofreel` |
-| Codex, Cursor, Antigravity | `proofreel skill install` (copies the skill to `~/.agents/skills/proofreel`, which they read) |
+| Codex, Cursor, Antigravity | `proofreel skill install` (copies the skills to `~/.agents/skills`, which they read) |
 | Any agent that runs shell commands | `proofreel skill install --to .`, then add this line to its `AGENTS.md`: `To test an app, run proofreel help and follow the skill at ./proofreel/SKILL.md.` |
 
 Then ask your agent to prove its change. The skill tells it how to record, check, and publish.
@@ -156,7 +156,7 @@ All commands are in [Flows, checks, and commands](docs/flows.md).
 | [Plans](docs/plans.md) | a feature plan (a statechart) reviewed in the inbox before the build; [its format](docs/plan-format.md) |
 | [proofreel in CI](docs/ci.md) | the GitHub Action, permissions, Pages or artifact, pull requests from forks |
 | [How it works](docs/how-it-works.md) | the video, screens it records, the session folder, capture, time, camera |
-| [The agent skill](skills/proofreel/SKILL.md) | what your agent reads |
+| [The agent skills](skills/proofreel/SKILL.md) | what your agent reads: [proofreel](skills/proofreel/SKILL.md) to prove a change, [proofreel-plan](skills/proofreel-plan/SKILL.md) to plan a feature (with [the design rules](skills/proofreel-plan/design.md)), [proofreel-build](skills/proofreel-build/SKILL.md) to build an approved plan with parallel agents |
 
 ## Limits
 

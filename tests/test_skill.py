@@ -15,6 +15,9 @@ def test_skill_install_copies_and_overwrites(tmp_path, capsys):
     skill.write_text("old")
     cli.command(["skill", "install", "--to", str(tmp_path)])
     assert skill.read_text().startswith("---\nname: proofreel")
+    for name in ("proofreel-plan", "proofreel-build"):
+        assert (tmp_path / name / "SKILL.md").read_text().startswith(f"---\nname: {name}\n")
+    assert (tmp_path / "proofreel-plan" / "design.md").exists()
 
 
 def test_wheel_contains_the_skill(tmp_path):
@@ -23,7 +26,9 @@ def test_wheel_contains_the_skill(tmp_path):
         [sys.executable, "-m", "pip", "wheel", "--no-deps", "-q", "-w", str(tmp_path), str(root)]
     subprocess.run(build, check=True)
     wheel = next(tmp_path.glob("proofreel-*.whl"))
-    assert "proofreel/skill/SKILL.md" in zipfile.ZipFile(wheel).namelist()
+    names = zipfile.ZipFile(wheel).namelist()
+    assert {f"proofreel/skills/{s}/SKILL.md" for s in ("proofreel", "proofreel-plan", "proofreel-build")} <= set(names)
+    assert "proofreel/skills/proofreel-plan/design.md" in names
 
 
 def test_the_plugin_agent_hands_the_proof_to_a_small_model_with_the_skill():
