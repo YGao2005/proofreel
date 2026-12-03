@@ -137,6 +137,8 @@ def keep_plan(folder, id):
     for name in plan.FILES:
         if (folder / name).is_file():
             shutil.copy(folder / name, copy / name)
+    if (folder / plan.BUILT).is_dir():
+        shutil.copytree(folder / plan.BUILT, copy / plan.BUILT)
     page.atomic(copy / "index.html", plan.page(copy, "inbox"))
     return copy / "index.html"
 

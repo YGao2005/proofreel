@@ -294,7 +294,7 @@ def test_approve_needs_every_call_and_the_agent_reads_the_answers(box):
     assert inbox.decide(item["id"], "approve")["decision"]["text"] == (
         "Plan approved: Export a report. Calls: d-formats = PDF, CSV and XLSX (recommended: PDF and CSV). "
         "Changed: d-button = Download (recommended: Export). Notes: state done (\"Saved\") \"Show the file size.\". "
-        "Recommended picks accepted for 1 others. Then: build it.")
+        "Recommended picks accepted for 2 others. Then: build it.")
 
 
 def test_needs_work_and_reject_on_a_plan(box):
@@ -305,7 +305,7 @@ def test_needs_work_and_reject_on_a_plan(box):
     assert inbox.decide(item["id"], "needs_work")["decision"]["text"] == (
         "Plan needs work: Export a report. Calls: d-formats = no pick. "
         "Notes: decision d-formats (\"Which formats can the person export?\") \"Ask legal first.\". "
-        "Recommended picks accepted for 2 others.")
+        "Recommended picks accepted for 3 others.")
     assert inbox.decide(inbox.add(PLAN)["id"], "reject", "Not now.")["decision"]["text"] == (
         "Plan rejected: Export a report. Not now. Do not build it.")
 

@@ -58,7 +58,7 @@ def test_a_decision_needs_two_options_and_a_pick_that_is_one_of_them(tmp_path):
 
 def test_an_answer_takes_the_fields_of_its_kind_only():
     m = machine()
-    for key in ("understood:u1", "example:x-dana", "decision:d-button", "work:w-writer", "requirement:r-menu", "state:idle", "review"):
+    for key in ("understood:u1", "scale:sc-job", "module:m-writer", "example:x-dana", "decision:d-button", "work:w-writer", "requirement:r-menu", "state:idle", "review"):
         assert plan.answer(m, {}, key, {"note": "  Fine.  "})[key]["note"] == "Fine."
     assert plan.answer(m, {}, "decision:d-button", {"choice": 1})["decision:d-button"]["choice"] == 1
     assert plan.answer(m, {}, "decision:d-button", {"choice": None})["decision:d-button"]["choice"] is None
@@ -73,14 +73,14 @@ def test_an_answer_takes_the_fields_of_its_kind_only():
 def test_told_reports_calls_picks_and_notes_of_every_kind_in_tab_order():
     m, answers = machine(), {}
     for key, patch in (("state:idle", {"note": "S"}), ("review", {"note": "R"}), ("requirement:r-speed", {"note": "Q"}),
-                       ("work:w-writer", {"note": "W"}), ("decision:d-eng-writer", {"note": "E"}), ("decision:d-button", {"choice": 1}),
+                       ("work:w-writer", {"note": "W"}), ("decision:d-eng-writer", {"note": "E"}), ("module:m-writer", {"note": "M"}), ("scale:sc-load", {"note": "L"}), ("decision:d-button", {"choice": 1}),
                        ("decision:d-formats", {"choice": 0}), ("example:x-dana", {"note": "X"}), ("understood:u2", {"note": "U"})):
         answers = plan.answer(m, answers, key, patch)
     assert plan.told(m, answers) == (
         'Calls: d-formats = PDF only (recommended: PDF and CSV). Changed: d-button = Download (recommended: Export). '
-        'Notes: understood u2 ("PDF first, CSV with it") "U"; example x-dana ("Dana exports the Q3 report") "X"; '
-        'decision d-eng-writer ("Which code writes the PDF?") "E"; work w-writer ("Export writer: PDF and CSV") "W"; '
-        'requirement r-speed ("A report of 10,000 rows exports in under 5 seconds.") "Q"; state idle ("Report page") "S"; plan "R". Recommended picks accepted for 1 others')
+        'Notes: understood u2 ("PDF first, CSV with it") "U"; scale sc-load ("At 1M people and 10x the rows: a 100,000-row report writes…") "L"; example x-dana ("Dana exports the Q3 report") "X"; '
+        'decision d-eng-writer ("Which code writes the PDF?") "E"; module m-writer ("Write a report to a file in a chosen format") "M"; work w-writer ("Export writer: PDF and CSV") "W"; '
+        'requirement r-speed ("A report of 10,000 rows exports in under 5 seconds.") "Q"; state idle ("Report page") "S"; plan "R". Recommended picks accepted for 2 others')
 
 
 def test_told_shortens_a_long_text_to_60_characters():

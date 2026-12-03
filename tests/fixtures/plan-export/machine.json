@@ -265,6 +265,20 @@
       "state_ids": [
         "exporting"
       ]
+    },
+    {
+      "id": "d-recent",
+      "question": "Does the app keep a list of recent exports?",
+      "kind": "data",
+      "options": [
+        "No list",
+        "The last 20 exports"
+      ],
+      "pick": 1,
+      "why": "People repeat an export, and 20 rows cost nothing.",
+      "state_ids": [
+        "done"
+      ]
     }
   ],
   "examples": [
@@ -327,7 +341,7 @@
     {
       "id": "u2",
       "short": "PDF first, CSV with it",
-      "text": "The first release writes PDF and CSV. Other formats come later."
+      "text": "The first release writes PDF and CSV. The list of formats takes a new format in one place."
     }
   ],
   "requirements": [
@@ -349,6 +363,17 @@
       "steps": [],
       "states": [
         "exporting"
+      ],
+      "test": "tests/test_writer.py::test_ten_thousand_rows"
+    },
+    {
+      "id": "r-full",
+      "kind": "functional",
+      "text": "A full disk shows an alert that says why, and no half file stays.",
+      "how": "proof",
+      "steps": [],
+      "states": [
+        "failed"
       ]
     }
   ],
@@ -365,8 +390,88 @@
       "tests": "A PDF and a CSV of a 3-row report.",
       "notes": "One function for both formats.",
       "states": [
-        "exporting"
+        "export"
+      ],
+      "modules": [
+        "m-writer",
+        "m-names"
+      ],
+      "requirements": [
+        "r-menu",
+        "r-speed",
+        "r-full"
       ]
+    }
+  ],
+  "scale": [
+    {
+      "id": "sc-job",
+      "ask": "job",
+      "text": "The general job is to turn what a person sees into a file, for any report and any format."
+    },
+    {
+      "id": "sc-callers",
+      "ask": "callers",
+      "text": "Next callers: a scheduled export and a share by email reuse the writer, so it takes no dialog."
+    },
+    {
+      "id": "sc-load",
+      "ask": "load",
+      "text": "At 1M people and 10x the rows: a 100,000-row report writes in a worker, costs about 0.2 s of CPU and no storage, under 1 cent per person per day. A full disk is the failure."
+    },
+    {
+      "id": "sc-implied",
+      "ask": "implied",
+      "text": "The ask implies a list of recent exports, and keyboard use and a screen reader name for the dialog and the bar.",
+      "decision": "d-recent"
+    }
+  ],
+  "modules": [
+    {
+      "id": "m-writer",
+      "job": "Write a report to a file in a chosen format",
+      "interface": "def export(report, format, folder) -> Path",
+      "hides": "How each format turns rows into bytes",
+      "owner": "new",
+      "why": "No code writes report files yet.",
+      "callers": [
+        "Export dialog",
+        "Command line export"
+      ],
+      "next_callers": [
+        "Scheduled export",
+        "Share by email"
+      ],
+      "twice": {
+        "a": "One function for each format: write_pdf(report), write_csv(report)",
+        "b": "One function with a format name: export(report, format)",
+        "kept": "b: one entry point, and a new format is one new writer"
+      },
+      "calls": [
+        {
+          "to": "PDF library",
+          "cost": "about 40 ms for 100 rows, no network"
+        }
+      ]
+    },
+    {
+      "id": "m-names",
+      "job": "Choose a free file name in a folder",
+      "interface": "def free_name(folder, base, ext) -> str",
+      "hides": "How a name is made unique, and what each file system allows in a name",
+      "owner": "existing",
+      "why": "The download feature has this helper.",
+      "callers": [
+        "Export dialog"
+      ],
+      "next_callers": [
+        "Save as"
+      ],
+      "stores": {
+        "what": "The last 20 exports for the Recent list",
+        "growth": "20 rows for each person, fixed",
+        "retention": "Kept until the person clears the list"
+      }
     }
   ]
 }

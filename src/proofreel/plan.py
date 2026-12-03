@@ -8,20 +8,24 @@ requirement, and state {note}, and review {note, approved}.
 import html
 import json
 import re
+import shutil
 import time
 from importlib import resources
 from pathlib import Path
 
-from . import Problem
+from . import Problem, plan_check
 
 ASSETS = resources.files("proofreel")
-FILES = ("machine.json", "screens.js", "decisions.js")
+FILES = ("machine.json", "screens.js", "decisions.js", "built.json")
+BUILT = "built"
 NEEDS = ("id", "title", "brand", "states", "transitions", "main", "phases", "decisions", "examples", "understood",
          "requirements", "work")
-LISTS = {"understood": "understood", "example": "examples", "decision": "decisions", "work": "work",
-         "requirement": "requirements", "state": "states"}
+LISTS = {"understood": "understood", "scale": "scale", "example": "examples", "decision": "decisions", "module": "modules",
+         "work": "work", "requirement": "requirements", "state": "states"}
+ASKS = ("job", "callers", "load", "implied")
+OWNERS = ("existing", "new")
 SHORT = 60
-NOTE_ORDER = ("understood", "example", "decision", "work", "requirement", "state")
+NOTE_ORDER = ("understood", "scale", "example", "decision", "module", "work", "requirement", "state")
 NOTE_MAX = 4000
 BUILD = "build it by your repo's rules"
 VOID = '\'<div class="scr void"></div>\''
@@ -68,6 +72,20 @@ def load(folder):
     for r in machine["requirements"]:
         for state in r.get("states", []):
             need(f"requirement {r.get('id')}", "state", state)
+    ids = {key: {x.get("id") for x in machine.get(key, [])} for key in ("modules", "requirements", "decisions")}
+    for s in machine.get("scale", []):
+        if not s.get("id") or not s.get("text") or s.get("ask") not in ASKS:
+            raise Problem(f"Scale item {s.get('id', '?')} in {path} needs an id, a text, and an ask: {', '.join(ASKS)}.")
+    for m in machine.get("modules", []):
+        if not m.get("id") or not m.get("job") or not m.get("interface") or "hides" not in m or m.get("owner") not in OWNERS:
+            raise Problem(f"Module {m.get('id', '?')} in {path} needs an id, a job, an interface, hides, and an owner: existing or new.")
+    for w in machine["work"]:
+        for field, known in (("modules", ids["modules"]), ("requirements", ids["requirements"])):
+            for id in w.get(field, []):
+                if id not in known:
+                    raise Problem(f"The {field} of work {w.get('id')} in {path} name {id!r}, and the plan has no such item.")
+        for state in w.get("states", []):
+            need(f"work {w.get('id')}", "state", state)
     return machine
 
 
@@ -91,10 +109,73 @@ def page(folder, store=""):
         "STORE": '<meta name="proofreel-store" content="inbox">' if store == "inbox" else "",
         "CSS": ASSETS.joinpath("plan.css").read_text(), "KIT": ASSETS.joinpath("plan-kit.js").read_text(),
         "APP": ASSETS.joinpath("plan.js").read_text(),
-        "DATA": json.dumps(machine, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"),
+        "DATA": js(machine),
         "SCREENS": read(folder, "screens.js"), "DECISIONS": read(folder, "decisions.js"),
+        "CHECKS": js(plan_check.problems(machine)), "BUILT": js(built(folder)),
     }
     return re.sub(r"/\*([A-Z]+)\*/", lambda m: parts[m[1]], ASSETS.joinpath("plan.html").read_text())
+
+
+def js(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+
+def built(folder):
+    """The built proof of a plan folder (built.json), or None. Problem when it is not one the page can draw."""
+    path = Path(folder) / "built.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text())
+        steps = data["steps"]
+        for s in steps:
+            if not s.get("key") or not s.get("caption") or s.get("ok") not in (True, False, None) or not isinstance(s.get("states"), list):
+                raise ValueError(f"step {s.get('key', '?')} needs a key, a caption, ok (true, false, or null), and states")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise Problem(f"{path} is not a built proof: {error}. See docs/plan-format.md.") from None
+    return data
+
+
+def record(session, folder):
+    """Write built.json and built/ in a plan folder from a rendered session: one step for each step event, in the
+    state that the session was in. Problem when the session names a state that the plan does not have."""
+    session, folder = Path(session), Path(folder)
+    run_file = session / "run.json"
+    if not run_file.is_file():
+        raise Problem(f"{session} has no run.json. Run proofreel stop (or render) on it first.")
+    run, machine = json.loads(run_file.read_text()), load(folder)
+    states = {s["id"]: s["id"] for s in machine["states"]} | {s["label"].lower(): s["id"] for s in machine["states"] if s.get("label")}
+    events, visits = run["events"], run["states"]
+    out, steps, keys = folder / BUILT, [], set()
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir()
+    marks = [e for e in events if e["kind"] in ("step", "state")]
+    for n, e in enumerate(marks):
+        if e["kind"] != "step":
+            continue
+        visit = next((v for v in reversed(visits) if v["t"] <= e["t"]), None)
+        state = visit and states.get(visit["name"].lower())
+        if not state:
+            raise Problem(f"Step {e['text']!r} is in state {visit['name'] if visit else 'none'!r}, and the plan has no such state. "
+                          "Name each state with proofreel state <state id>.")
+        until = next((m["t"] for m in marks[n + 1:]), float("inf"))
+        within = [x for x in events if e["t"] <= x["t"] < until]
+        verdicts = [x["ok"] for x in within if x["kind"] in ("check", "wait") and "ok" in x]
+        shot = next((x["shot"] for x in reversed(within) if x.get("shot")), None)
+        key = f"{state}/{re.sub(r'[^a-z0-9]+', '-', e['text'].lower()).strip('-') or 'step'}"
+        while key in keys:
+            key += "-2"
+        keys.add(key)
+        step = {"key": key, "caption": e["text"], "ok": all(verdicts) if verdicts else None, "states": [state]}
+        if shot and (session / shot).is_file():
+            name = f"{key.replace('/', '-')}.jpg"
+            shutil.copy(session / shot, out / name)
+            step["img"] = f"{BUILT}/{name}"
+        steps.append(step)
+    if not steps:
+        raise Problem(f"{session} has no step events. Mark each step with proofreel step <text>.")
+    (folder / "built.json").write_text(json.dumps({"steps": steps}, indent=1, ensure_ascii=False) + "\n")
+    return len(steps)
 
 
 def read(folder, name):
@@ -104,7 +185,7 @@ def read(folder, name):
 def answer(machine, answers, key, patch):
     """The answers with one document changed. Problem for a key or a field that the plan does not have."""
     kind, _, id = key.partition(":")
-    items = {x["id"]: x for x in machine[LISTS[kind]]} if kind in LISTS else {}
+    items = {x["id"]: x for x in machine.get(LISTS[kind], [])} if kind in LISTS else {}
     if key != "review" and id not in items:
         raise Problem(f"The plan has no {kind if kind in LISTS else 'answer'} {id or key}.")
     doc = dict(answers.get(key) or {})
@@ -149,7 +230,7 @@ def told(machine, answers):
             kept += 1
     notes = []
     for kind in NOTE_ORDER:
-        for x in machine[LISTS[kind]]:
+        for x in machine.get(LISTS[kind], []):
             if note := (answers.get(f"{kind}:{x['id']}") or {}).get("note"):
                 notes.append(f'{kind} {x["id"]} ("{label_of(kind, x)}") {quote(note)}')
     if note := (answers.get("review") or {}).get("note"):
@@ -161,8 +242,9 @@ def told(machine, answers):
 
 def label_of(kind, x):
     """The short name of an item, for the agent."""
-    text = {"understood": x.get("short"), "example": x.get("title"), "decision": x.get("question"), "work": x.get("title") or x.get("goal"),
-            "requirement": x.get("text"), "state": x.get("label")}[kind] or x["id"]
+    text = {"understood": x.get("short"), "scale": x.get("text"), "example": x.get("title"), "decision": x.get("question"),
+            "module": x.get("job"), "work": x.get("title") or x.get("goal"), "requirement": x.get("text"),
+            "state": x.get("label")}[kind] or x["id"]
     return text if len(text) <= SHORT else text[:SHORT - 1].rstrip() + "…"
 
 
