@@ -36,7 +36,8 @@ pick, a name that is not a state, or no example. The message names the field and
 ```
 
 These top-level keys are required: `id`, `title`, `brand`, `states`, `transitions`, `main`, `phases`, `decisions`,
-`examples`, `understood`, `requirements`, and `work`. Optional keys: `review_title` (the tab title; default
+`examples`, `understood`, `requirements`, and `work`. `proofreel plan check` also wants `scale` and `modules` (the design
+gates; see [Plans](plans.md#plan-check)). Optional keys: `review_title` (the tab title; default
 `<brand> plan review`), `before` (the id of the region that the first column shows; default `setup`), `surface_labels`
 (a map from a surface id to the word on the page), and `system` and `data` (facts for the agent; the page does not
 show them).
@@ -105,16 +106,51 @@ second one only for a second main path.
 ## understood, requirements, work
 
 - `understood`: `{id, short, text}`. The lines that the person reads first, and can mark as wrong.
-- `requirements`: `{id, kind, text, how, steps, states}`. `kind` is `functional` or `nonfunctional`. `how` is `proof` (a
-  hidden copy of the app runs it), `test` (a unit or load test), or `you` (the person looks). `steps` are the proof
-  steps that cover it. `states` are the states it is about.
+- `requirements`: `{id, kind, text, how, steps, states, test}`. `kind` is `functional` or `nonfunctional`. `how` is
+  `proof` (a hidden copy of the app runs it), `test` (a unit or load test), or `you` (the person looks). `steps` are the
+  proof steps that cover it. `states` are the states it is about. `test` is the name or path of the test, and a `test`
+  requirement must have it.
 - `work`: `{id, title, owns, interface, ...}`. One work package is one pull request. `owns` lists files, `interface`
-  is the signature, and the optional fields are `size`, `depends` (ids of other packages), `notes`, `tests`, and `states`.
+  is the signature, `modules`, `states`, and `requirements` are the ids that the package builds or proves, and the
+  optional fields are `size`, `depends` (ids of other packages), `notes`, and `tests`.
+
+## scale and modules
+
+`scale` is `[{id, ask, text, decision?}]`. `ask` is one of four questions that the agent answers beyond the request:
+
+| `ask` | The question |
+|---|---|
+| `job` | What is the general job behind the ask? |
+| `callers` | Which next two or three features reuse it? |
+| `load` | What happens at 1M people and 10x the data: load, growth, cost for each person each day, and what fails? |
+| `implied` | What does the ask imply and not say: delete, export, migrate, keyboard and screen reader, offline, a second device, quotas? |
+
+`decision` is the id of a decision, when the item adds a feature or a cost for each person (it is then a product call).
+
+`modules` is `[{id, job, interface, hides, owner, why, callers, next_callers, twice?, stores?, calls?}]`. A module is
+one piece of the design with a small interface.
+
+| Field | Meaning |
+|---|---|
+| `job`, `interface` | What it does, and its signature |
+| `hides` | The one decision that it keeps inside. Two modules must not hide the same one |
+| `owner`, `why` | `existing` (reused) or `new`, and why |
+| `callers`, `next_callers` | Who calls it now, and who will |
+| `twice` | `{a, b, kept}`: two interface shapes, and the one kept. A module with two or more callers needs it |
+| `stores` | `{what, growth, retention}` for data that it keeps |
+| `calls` | `[{to, cost}]` for each outside call, with its cost |
+
+## built.json
+
+An optional `built.json` in the plan folder holds the proof of what was built: `{steps: [{key, caption, ok, states,
+img?, note?}]}`. `key` is a stable name (a requirement lists it in `steps`), `ok` is `true`, `false`, or `null` (shown, not
+checked), `states` are the state ids that the step reaches, and `img` is a picture in the `built/` folder next to it.
+`proofreel plan built <session> <folder>` writes it from a rendered session.
 
 ## Answers
 
-The person's answers are documents with the key `<kind>:<id>`. `kind` is `understood`, `example`, `decision`, `work`,
-`requirement`, or `state`. Each takes `note` (text, up to 4000 characters). A `decision` also takes `choice` (an option
+The person's answers are documents with the key `<kind>:<id>`. `kind` is `understood`, `scale`, `example`, `decision`,
+`module`, `work`, `requirement`, or `state`. Each takes `note` (text, up to 4000 characters). A `decision` also takes `choice` (an option
 index, or `null` for the recommended one). The key `review` takes `note` and `approved` (`true` or `false`, for a
 page outside the inbox).
 

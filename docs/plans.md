@@ -26,12 +26,37 @@ The canvas is the user flow as a designer draws it, from a Start pill to an End 
 - The ANY TIME band lists the interrupts that work at every step.
 - The legend at the bottom left names the shapes.
 
-The side panel has five tabs: Summary (what the agent understood, and the plan at a glance), Examples, Product (the calls
-and the recommended picks), Code (engineering choices and the work packages), and Checks (what must be true, and how it
-is proved). A plan has one example by default. Add more only for a second main path. Click a state to see its screen, its
+The side panel has five tabs: Summary (what the agent understood, what it checked beyond the ask, and the plan at a glance), Examples, Product (the calls
+and the recommended picks), Code (the plan check, engineering choices, the modules, and the work packages), and Checks (what must be true, and how it
+is proved). A plan has one example by default. Add more only for a second main path (three at most). Click a state to see its screen, its
 checks, and its ways out. Play an example to walk it on the chart, step by step.
 
 The Review button shows what was built. A plan with no build shows "Nothing is built yet".
+
+## Plan check
+
+`proofreel plan check <folder>` checks the design before a person reads it. It prints one line for each problem,
+`<gate>: <id>: <problem>`, then a summary, and exits 1 if there is any problem. The page shows the same result at the top
+of the Code tab. `proofreel inbox add` does not refuse a plan with problems, so the person can still see them.
+
+| Gate | What it checks |
+|---|---|
+| format | `machine.json` loads (docs/plan-format.md) |
+| coverage | Each state that is not `exists` or `removed` is in a work package (or under a state that is), each requirement is in a package, each module is in exactly one package, no file is owned twice, and `depends` names real packages with no cycle |
+| flow | Two or more guarded exits go through a decision; each decision has two or more exits, each with a branch label; every state can reach an end; there are one to three examples, the first one walks every main state to an end, each has who, setup, data, and a sentence for each step, and each step follows the one before by a transition |
+| proof | Each requirement says how it is proved (`proof` has steps or states, `test` has its test), a nonfunctional requirement has a number, and each edge state is in a requirement |
+| deep | Each module hides something, no two hide the same thing, and a module with two or more callers has `twice` |
+| temporary | No `for now`, `temporary`, `later`, `v1`, `stub`, `hack`, `workaround`, `quick fix`, or `todo` in the work, the modules, or the picked decisions |
+| scale | The four asks are all in `scale`, a scale `decision` is a real decision, stored data has growth and retention, and each call has a cost |
+
+## Build the page and add the built proof
+
+`proofreel plan build <folder> [--out FILE]` writes the page of a plan folder (default `<folder>/plan.html`) and prints
+the check result. If the folder has a `built.json`, the Review button shows it. `proofreel plan built <session> <folder>`
+writes `built.json` and `built/` from a session that `proofreel stop` or `render` already made. Each `proofreel step`
+of the session is a step, in the state that the session named with `proofreel state <state id or label>`. Its `ok` is
+the checks and waits until the next step or state, and its picture is the last screen of those. `inbox add` copies
+`built.json` and `built/` with the plan.
 
 ## Review a plan
 
