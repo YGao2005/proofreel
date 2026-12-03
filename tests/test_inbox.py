@@ -153,6 +153,30 @@ def test_check_here_takes_only_this_repo_and_branch(box, monkeypatch):
     assert len(inbox.check()) == 1 and inbox.check() == []
 
 
+def server_start(box, monkeypatch, served, ours=True):
+    up, calls = [True], []
+    monkeypatch.setattr(inbox, "running", lambda port=inbox.PORT: up[0])
+    monkeypatch.setattr(inbox, "stop", lambda: (calls.append("stop"), up.__setitem__(0, False), ours)[2] if ours else False)
+    monkeypatch.setattr(inbox.subprocess, "Popen", lambda *a, **k: (calls.append("start"), up.__setitem__(0, True)))
+    inbox.FOLDER.mkdir(parents=True, exist_ok=True)
+    (inbox.FOLDER / "server.pid").write_text(served)
+    inbox.ensure_server()
+    return calls
+
+
+def test_a_server_of_this_version_stays(box, monkeypatch):
+    assert server_start(box, monkeypatch, f"123 {inbox.__version__}") == []
+
+
+def test_a_server_from_before_an_upgrade_is_restarted_on_the_new_version(box, monkeypatch):
+    assert server_start(box, monkeypatch, "123 1.5.0") == ["stop", "start"]
+    assert server_start(box, monkeypatch, "123") == ["stop", "start"]
+
+
+def test_a_server_that_is_not_the_inboxs_own_is_left_alone(box, monkeypatch):
+    assert server_start(box, monkeypatch, "123 1.5.0", ours=False) == []
+
+
 @pytest.fixture
 def running(box):
     httpd = inbox.server(0)

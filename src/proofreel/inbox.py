@@ -23,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import HOME, Problem, page, plan, plan_check, session
+from . import HOME, Problem, __version__, page, plan, plan_check, session
 
 FOLDER = HOME / "inbox"
 PORT = 8790
@@ -518,7 +518,7 @@ def serve(also=None):
     httpd = server()
     if httpd.hosts:
         print(f"Also open to: {', '.join(httpd.hosts)}", flush=True)
-    (FOLDER / "server.pid").write_text(str(os.getpid()))
+    (FOLDER / "server.pid").write_text(f"{os.getpid()} {__version__}")
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=httpd.shutdown).start())
     try:
         httpd.serve_forever()
@@ -532,10 +532,25 @@ def running(port=PORT):
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+def served_version():
+    """The proofreel version of the running inbox server, from its pid file; None when it does not say."""
+    try:
+        parts = (FOLDER / "server.pid").read_text().split()
+    except OSError:
+        return None
+    return parts[1] if len(parts) > 1 else None
+
+
 def ensure_server():
-    """Start the inbox server, detached, when it does not run."""
+    """Start the inbox server, detached, when it does not run. A server of another proofreel version (one that ran
+    before an upgrade) is restarted, so the page and the server it talks to are the same version."""
     if running():
-        return
+        if served_version() == __version__ or not stop():
+            return
+        for _ in range(50):
+            if not running():
+                break
+            time.sleep(0.1)
     FOLDER.mkdir(parents=True, exist_ok=True)
     with open(FOLDER / "server.log", "a") as log:
         subprocess.Popen([sys.executable, "-m", "proofreel.inbox"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -553,7 +568,7 @@ def stop():
     if not pidfile.exists():
         return False
     try:
-        os.kill(int(pidfile.read_text()), signal.SIGTERM)
+        os.kill(int(pidfile.read_text().split()[0]), signal.SIGTERM)
     except ProcessLookupError:
         pidfile.unlink()
         return False
