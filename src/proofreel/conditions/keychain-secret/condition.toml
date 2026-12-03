@@ -3,13 +3,14 @@ version = 1
 os = ["macos"]
 removes = "Stop deletes the Keychain item. A save of the run VM deletes it first, so no saved state holds a secret."
 fakes = "An app that finds its API key in the login Keychain, as it does on a Mac where the person set the key up."
-applies = "host.sh reads the secret on the host: the variable KEY of the host environment, or, with FILE, the line KEY=value of that .env file. It writes the value to a file with mode 0600 in the staged folder, and never prints it. Apply adds the Keychain item (SERVICE, ACCOUNT) to the login Keychain of the guest, open to every app, then deletes the file. The value is never in a command line of the host, a log, a state, or a recording."
+applies = "host.sh reads the secret on the host: the variable KEY of the host environment, or, with FILE, the line KEY=value of that .env file. It writes the value to a file with mode 0600 in the staged folder, and never prints it. Apply adds the Keychain item (SERVICE, ACCOUNT) to the login Keychain of the guest, open to every app, trusts the signing team of APP in its partition list, then deletes the file. The value is never in a command line of the host, a log, a state, or a recording."
 checks = "The Keychain item is there. The check never prints the value."
-fidelity = "The item is open to every app, so the app gets no Keychain prompt. The guest user has the Tart default password (UNLOCK), which unlocks the login Keychain for the SSH session. The value is in the guest during the recording: in the Keychain, and in the memory of an app that read it. A warm save keeps that memory, so start the app after the condition is on, and quit it before a warm save."
+fidelity = "The item is open to every app, and its partition list trusts the team that signed APP, so the app gets no Keychain prompt. Without the partition list macOS still asks for the password, and the app waits on that prompt (the -A flag alone is not enough). The guest user has the Tart default password (UNLOCK), which unlocks the login Keychain for the SSH session. The value is in the guest during the recording: in the Keychain, and in the memory of an app that read it. A warm save keeps that memory, so start the app after the condition is on, and quit it before a warm save."
 
 [values]
 SERVICE = ""
 ACCOUNT = ""
 KEY = ""
 FILE = ""
+APP = ""
 UNLOCK = "admin"
