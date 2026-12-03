@@ -5,6 +5,8 @@ description: "Use to test an app as a real user in a headless browser, a clean V
 
 # proofreel
 
+A new feature, or a change to a flow a person sees or a public interface, starts as a plan: use the [proofreel-plan](../proofreel-plan/SKILL.md) skill first. This skill proves what was built.
+
 ## Hand the proof to a separate agent
 
 If your agent can start a subagent with a fresh context (and a cheaper model), hand the proof to it. Give it the user's request, how to reach the app, and what changed in user terms. Do not give it your implementation: it writes its checks from the request, so they do not depend on how you built the change, and its work stays out of your context. Then relay its verdict and the review page path.
