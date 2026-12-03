@@ -66,7 +66,16 @@
   skill install [--to DIR]                              Copy the skill to ~/.agents/skills/proofreel (Codex, Antigravity,
                                                         and Cursor read it), or to DIR/proofreel for another agent.
   demo [dir]                                            Render a made-up session (no VNC needed).
-  clean [--days 7]                                      Delete sessions older than this.
+  clean [--days 7] [--inbox-days 30] [--state-days 7] [--auto on|off]
+                                                        Delete sessions older than --days, the page copies of sent
+                                                        inbox items decided over --inbox-days ago and read by the
+                                                        agent, and child VM states that nothing started, saved, or
+                                                        stopped for --state-days (not a root, a parent, or the state of
+                                                        a run VM), and Tart run VMs that leaked (stopped, in no run
+                                                        record, 1 day; under the default home only).
+                                                        This runs on its own once a day, when a recording starts or a
+                                                        page is queued; --auto off stops that, and --auto on [--days
+                                                        N] [--inbox-days N] [--state-days N] sets its ages.
   vm image|base|up|save|build|states|conditions|drop|down|sh|put|get   VMs (Tart or QEMU) or the headless Chrome of
                                                         `vm up web`, their saved states, and the conditions a state
                                                         can fake (see: proofreel vm -h).
@@ -144,6 +153,8 @@ def start(args):
     info = {"title": args.title or args.name, "about": args.about, "meta": meta, "app": args.app, "conditions": faked,
             "probes": probes.select(args.probe, run),
             **({"emulate": emulation.commands(not args.full_motion, [c for c in faked if c.get("recording")])} if web else {})}
+    from . import cleanup
+    cleanup.auto()
     print(f"Recording {recording.start(args.name, server, password, info, args.fps, args.reduce, run)}")
 
 
@@ -321,13 +332,14 @@ def plan_command(a):
 
 
 def inbox_command(a):
-    from . import inbox
+    from . import cleanup, inbox
     if a.action in ("add", "wait") and not a.target:
         raise Problem(f"inbox {a.action} needs {'a review folder, plan folder, or HTML page' if a.action == 'add' else 'an item id'}.")
     match a.action:
         case "add":
             item = inbox.add(a.target, a.title, a.source, a.pr, a.on_approve)
             inbox.ensure_server()
+            cleanup.auto()
             print(f"Added {item['id']}. The person decides at {inbox.url()}.\nNow run: proofreel inbox wait {item['id']}")
         case "wait":
             if (text := inbox.wait(a.target, a.timeout)) is None:
@@ -342,6 +354,25 @@ def inbox_command(a):
                 print(f"Also open to: {', '.join(extra)}")
         case "serve": inbox.serve(a.also)
         case "stop": print("Stopped the inbox server." if inbox.stop() else "The inbox server does not run.")
+
+
+def clean(a):
+    """Clean now with the given ages (else the saved ones), or turn the automatic cleanup on or off."""
+    from . import cleanup
+    if a.auto:
+        return print(cleanup.describe(cleanup.configure(a.auto == "on", a.days, a.inbox_days, a.state_days)))
+    saved = cleanup.settings()
+    cleaned = cleanup.run(*(saved[key] if getattr(a, key) is None else getattr(a, key)
+                            for key in ("days", "inbox_days", "state_days")))
+    for folder in cleaned.sessions:
+        print(f"Deleted {folder}")
+    for item in cleaned.items:
+        print(f"Deleted the page of the inbox item {item['id']}")
+    for name in cleaned.states:
+        print(f"Deleted the VM state {name}")
+    for machine in cleaned.run_vms:
+        print(f"Deleted the leaked run VM {machine}")
+    print(cleanup.report(cleaned))
 
 
 def load_flow(path, values):
@@ -514,7 +545,10 @@ def parser():
     s.add_argument("--all", action="store_true")
     sub.add_parser("probes")
     s = sub.add_parser("clean")
-    s.add_argument("--days", type=float, default=7)
+    s.add_argument("--days", type=float)
+    s.add_argument("--inbox-days", type=float)
+    s.add_argument("--state-days", type=float)
+    s.add_argument("--auto", choices=["on", "off"])
     s = sub.add_parser("vm")
     vm = s.add_subparsers(dest="action", required=True)
     v = vm.add_parser("base", help="make a state from a Tart image or a QEMU disk (qcow2)")
@@ -705,9 +739,7 @@ def command(argv):
         case "demo":
             from .demo import demo
             return demo(Path(a.dir), a.broken)
-        case "clean":
-            for folder in recording.clean(a.days):
-                print(f"Deleted {folder}")
+        case "clean": return clean(a)
         case "vm": return vm(a)
         case "stats": return stats(a)
         case "probes": return list_probes()

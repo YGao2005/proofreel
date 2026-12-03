@@ -1,10 +1,34 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
+
+Plan a feature before it is built: the plan is the user flow as a designer draws it, checked by design gates, and
+reviewed in the inbox.
 
 - **Plans in the inbox:** `proofreel inbox add <plan folder>` queues a feature plan (a statechart in `machine.json`) next to the proofs. The person answers the plan's calls and writes notes on the page; they save to the inbox at once. Approve, Approve + next, Needs work, and Reject work as for a proof, and the agent reads the calls, the changed picks, and the notes. A note that the person typed and did not save goes with the decision. See docs/plans.md.
 - **Plan page and one file:** the plan page shows the user flow as a designer draws it (screens, system steps, decision diamonds with every branch, way-in pills, "+N edge cases", an ANY TIME band) and has the tabs Summary, Examples, Product, Code, and Checks. `machine.json` is now the whole plan: it holds the understood lines, the requirements, and the examples (`flows` are gone), and `proofreel inbox add` refuses a plan that names a state that does not exist, has no example, or has a `via` that is not a decision. Answers are saved as `<kind>:<id>`, and the notes in the agent's text name their kind, id, and label. In the inbox, the inbox buttons give the verdict and the page has no Approve button. See docs/plan-format.md.
 - **Plan gates:** `proofreel plan check <folder>` checks a plan before a person reads it (coverage, flow, proof, depth, temporary work, scale) and prints one line for each problem; the Code tab shows the result. A plan can list what it checked beyond the ask (`scale`) and its `modules`, and the Summary and Code tabs show them for comment. `inbox add` refuses a plan that fails the check. `proofreel plan build` writes the page, and `built.json` (from `proofreel plan built <session> <folder>`) fills the Review button with what was built. See docs/plans.md.
+
+## 1.5.0
+
+Comment on any part of a page in the review inbox, as in a claude.ai Artifact. Old recordings, old inbox pages, VM states,
+and run VMs that nobody uses now go away on their own.
+
+- **Comments:** press Comment (C) in the inbox and click a heading, a line of text, a button, a point in a screenshot, or a moment in the video, then write what to change. Drag across words to comment on those words. Each comment gets a numbered pin that stays on its element when the page scrolls, the review page switches runs, or the video zooms. The list next to Comment edits and deletes them. Comments are saved on the item, so a reload or another device keeps them, and Undo of a decision gives them back.
+- **What the agent reads:** comments come with the decision, one per line under it. Each line names the part of the page: a short label, the heading above it, and a CSS selector; for a picture, its file and the point in the file's own pixels; for the video of a review page, the run, the time, the step, and the state. Needs work can now be sent with comments only. Approve with comments tells the agent to make the tweaks, then do the next step with no second look.
+- **Any page:** comments work on every page in the inbox, not only on review pages: plans, pages of screenshots, single-file pages with embedded pictures. The server adds a small script to the page that it shows in the frame. The page on disk, and a page fetched without `?comments`, stay byte for byte the same. The script never has the token.
+- **Cleanup:** once a day, when a recording starts or a page is queued, proofreel deletes sessions older than 7 days
+  and the inbox's copy of a sent page 30 days after a decision that the agent has read. The item stays in Sent with
+  its decision and comments. A session is kept while an inbox item from before 1.4.1 shows its page from it, or an
+  item that no agent has picked up was queued from it.
+- **VM cleanup:** a VM state made from another state goes after 7 days with no `vm up`, `vm save`, or `vm down` from
+  it (`vm up` and `vm down` now mark the time), unless a state was made from it or a run VM of any run name runs from
+  it. A root made with `vm base`, and a browser state, stay. Starts were not marked before, so no state goes in the
+  first 7 days after the upgrade. A Tart run VM that leaked (named `<run>.vm`, stopped, named by no run record, and
+  not started or written to for 1 day) is deleted too, under the default proofreel home only: Tart is shared by every
+  home, and the run records are not. `proofreel clean --auto off` stops all of this; `--auto on --days N --inbox-days
+  N --state-days N` sets the ages; `proofreel clean` runs it now. A note on stderr says what went, never stdout.
+- **Fixes:** on a phone, the page in an item filled only the top 150 px of the screen. In a queue longer than the screen, the rows were squeezed to one cut line each.
 
 ## 1.4.1
 

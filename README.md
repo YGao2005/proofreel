@@ -25,8 +25,8 @@ journeys pass, and one fails its network budget.
   calls no model.
 - **Web and native apps.** A web app runs in a headless Chrome on your machine. A native macOS, Linux, or Windows app
   runs in a clean VM from a saved state.
-- **One review inbox.** Your agents queue their proofs in one local page. Your decision goes back to the agent that
-  made the proof, also from your phone.
+- **One review inbox.** Your agents queue their proofs in one local page. Click any part of a proof to comment on it.
+  Your decision and comments go back to the agent that made the proof, also from your phone.
 - **CI.** A GitHub Action replays your saved flows on each pull request and comments with the result.
 
 ## Install
@@ -139,7 +139,8 @@ All commands are in [Flows, checks, and commands](docs/flows.md).
   the stats and network requests below. A failed check marks the page *Fail*, and one click jumps the video to it.
   See [The review page](docs/review-page.md).
 - **The review inbox.** `proofreel inbox add` queues a page at http://127.0.0.1:8790, and `proofreel inbox wait`
-  gives your Approve, Needs work, or Reject to the agent. You can undo a decision until the agent reads it.
+  gives your Approve, Needs work, or Reject to the agent, with your comments on parts of the page. You can undo a
+  decision until the agent reads it.
   See [Review inbox](docs/inbox.md).
 - **CI.** The GitHub Action needs no model and no tokens. See [proofreel in CI](docs/ci.md).
 

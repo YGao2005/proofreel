@@ -13,5 +13,5 @@ jobs:
       - run: pytest -q
         env:
           PROOFREEL_CHROME_FLAGS: --no-sandbox
-      - run: node --check src/proofreel/page.js && node --check src/proofreel/machine.js && node --check src/proofreel/tracks.js && node --check src/proofreel/verdict.js
+      - run: node --check src/proofreel/page.js && node --check src/proofreel/machine.js && node --check src/proofreel/tracks.js && node --check src/proofreel/verdict.js && node --check src/proofreel/comment.js && node --check src/proofreel/inbox.js
       - run: node --test tests/js/*.test.js

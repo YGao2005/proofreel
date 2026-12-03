@@ -37,6 +37,15 @@ condition names the systems it works on. All of this is in `src/proofreel/guest.
 
 A web app needs no VM: see [The browser runner](#the-browser-runner).
 
+A state made from another state goes after 7 days with no `vm up`, `vm save`, or `vm down` of a run VM from it (the
+time of its file in `~/.proofreel/states`), because clones grow with use. One goes only when no state was made from it
+and no run VM of any run name runs from it. A root, made with `vm base`, stays, and so does a browser state. So a chain that nobody uses goes from its end, one state
+each day. A state that a flow made can be made again with `vm build`; one you made by hand cannot, so start it within
+the week to keep it. `proofreel clean --auto on --state-days 14` changes the age, and `proofreel clean --auto off`
+stops the whole automatic cleanup (see [Cleanup](inbox.md#cleanup)). A Tart run VM that leaked (named `<run>.vm`,
+stopped, named by no run record in `~/.proofreel`, and not started or written to for 1 day) is deleted the same way,
+but only under the default home: Tart is shared by every proofreel home (`PROOFREEL_HOME`), and the run records are not.
+
 A clone is copy on write (APFS), so a state costs only the disk blocks that it changes. On an M-series Mac with a
 macOS 26 guest: `up` from a cold state takes about 18 s to SSH ready, a warm `up` about 12 s with the apps as they
 were, and `save --warm` about 60 s. A warm state needs a run VM
