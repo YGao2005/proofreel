@@ -21,8 +21,9 @@
       pick: x.pick ?? (typeof d.pick === "number" ? d.pick : Math.max(0, options.indexOf(d.pick))), eng: d.id.startsWith("d-eng-") }];
   }));
   const CALLS = M.decisions.filter(d => !DX.get(d.id).eng), ENG = M.decisions.filter(d => DX.get(d.id).eng);
-  const groupOf = d => d.answered ? "done" : DX.get(d.id).lead ? "open" : "mine";
-  const OPEN = CALLS.filter(d => groupOf(d) === "open");
+  const picked = d => FB.get("decision:" + d.id)?.choice != null;
+  const groupOf = d => d.answered || (DX.get(d.id).lead && picked(d)) ? "done" : DX.get(d.id).lead ? "open" : "mine";
+  const openCalls = () => CALLS.filter(d => groupOf(d) === "open");
   const callsOn = id => CALLS.filter(d => (d.state_ids || []).some(s => rep(s) === id));
   const reqsOn = id => M.requirements.filter(r => (r.states || []).some(s => rep(s) === id));
   const STEPS = new Map((B?.steps || []).map(s => [s.key, s]));
@@ -498,11 +499,11 @@
     const x = DX.get(d.id), f = FB.get("decision:" + d.id) || {}, g = groupOf(d), yours = f.choice != null && f.choice !== x.pick;
     const head = `<span class="ht"><b>${esc(d.question)}</b><span class="pk${yours ? " yours" : ""}">${icon("arrow")}<span>${esc(pickOf(d))}</span>${yours ? `<em>your pick</em>` : ""}</span></span>`;
     const body = () => `${x.ctx ? `<p class="ctx">${esc(x.ctx)}</p>` : ""}
-      <div class="opts">${x.options.map((o, j) => { const info = x.opts[j] || {}, mine = (f.choice ?? x.pick) === j;
+      <div class="opts">${x.options.map((o, j) => { const info = x.opts[j] || {}, mine = f.choice != null ? f.choice === j : g !== "open" && x.pick === j;
         return `<button class="opt${mine ? " mine" : ""}" data-pick="${j}" aria-pressed="${mine}">${info.shot ? crop(info.shot.html, info.shot.crop) : ""}<span class="ob"><b>${esc(o)}</b>
-          ${j === x.pick ? `<span class="otag">${g === "done" ? "Decided" : "My pick"}</span>` : ""}${f.choice === j && j !== x.pick ? `<span class="otag you">Your pick</span>` : ""}
+          ${j === x.pick ? `<span class="otag">${d.answered ? "Decided" : "My pick"}</span>` : ""}${f.choice === j && j !== x.pick ? `<span class="otag you">Your pick</span>` : ""}
           ${info.sees ? `<span class="os">${esc(info.sees)}</span>` : ""}${info.cost ? `<span class="oc"><em>Cost</em> ${esc(info.cost)}</span>` : ""}</span></button>`; }).join("")}</div>
-      ${d.why ? `<p class="whyp"><b>Why${g === "done" ? "" : " I pick it"}:</b> ${esc(d.why)}</p>` : ""}${d.answered ? `<p class="meta">Decided ${esc(d.answered)}.</p>` : ""}
+      ${d.why ? `<p class="whyp"><b>Why${d.answered ? "" : " I pick it"}:</b> ${esc(d.why)}</p>` : ""}${d.answered ? `<p class="meta">Decided ${esc(d.answered)}.</p>` : ""}
       ${where(d.state_ids || [])}`;
     return item("decision:" + d.id, head, body, d.state_ids || []);
   };
@@ -586,7 +587,7 @@
         ${beyond()}
         <section><h3>The plan</h3><div class="glance">
           ${glance("examples", "Examples", `${(M.examples || []).map(x => x.who.split(" ")[0]).join(", ")} walk${(M.examples || []).length === 1 ? "s" : ""} the flow, step by step`)}
-          ${glance("product", "Product", `${CALLS.length} calls · ${CALLS.filter(d => groupOf(d) === "done").length} decided by you`, OPEN.length ? `${OPEN.length} for you` : "")}
+          ${glance("product", "Product", `${CALLS.length} calls · ${CALLS.filter(d => groupOf(d) === "done").length} decided by you`, openCalls().length ? `${openCalls().length} for you` : "")}
           ${glance("code", "Code", `${ENG.length} choices · ${(M.work || []).length} work packages`)}
           ${glance("checks", "Checks", `${fn} it does · ${nf} it is`)}</div></section>`;
     },
@@ -640,7 +641,7 @@
   function renderSide() {
     const body = $("#sbody"), top = body.scrollTop, id = state.flow ? rep(state.flow.steps[state.step]) : state.sel;
     $("#tabs").innerHTML = TABS.map((t, i) => {
-      const n = t.id === "product" && state.mode === "plan" ? OPEN.length : t.id === "checks" && state.mode === "review" ? M.requirements.filter(r => reqStatus(r) === "failed").length : 0, c = FB.count(t.keys);
+      const n = t.id === "product" && state.mode === "plan" ? openCalls().length : t.id === "checks" && state.mode === "review" ? M.requirements.filter(r => reqStatus(r) === "failed").length : 0, c = FB.count(t.keys);
       return `<button role="tab" data-tab="${t.id}" aria-selected="${!id && state.tab === t.id}" title="${t.t} (${i + 1})">${t.t}${n ? `<span class="tn">${n}</span>` : ""}${c ? `<span class="tcm" title="${c} comment${c > 1 ? "s" : ""}">${icon("comment")}${c}</span>` : ""}</button>`;
     }).join("");
     body.innerHTML = id ? `<div class="crumb"><button class="lnk" id="back">${icon("prev")}${TABS.find(t => t.id === state.tab).t}</button></div>${screenPanel(id)}` : tabBody[state.tab]();
@@ -661,7 +662,7 @@
     const go = t.closest("[data-go]"); if (go) { closeFlow(false); select(go.dataset.go); return; }
     const fit = t.closest("[data-fit]"); if (fit) { fitIds(JSON.parse(fit.dataset.fit)); return; }
     const dec = t.closest("[data-dec]"); if (dec) { const id = dec.dataset.dec; state.tab = DX.get(id)?.eng ? "code" : "product"; closeFlow(false); state.sel = null; state.open = "decision:" + id; state.hot = null; paint(); renderSide(); return; }
-    const pick = t.closest("[data-pick]"); if (pick) { const key = pick.closest(".it").dataset.k, j = +pick.dataset.pick, x = DX.get(key.slice(key.indexOf(":") + 1)); state.keep = true; FB.set(key, { choice: j === x.pick ? null : j }); return; }
+    const pick = t.closest("[data-pick]"); if (pick) { const key = pick.closest(".it").dataset.k, j = +pick.dataset.pick; state.keep = true; FB.set(key, { choice: j === FB.get(key)?.choice ? null : j }); return; }
     const pl = t.closest("[data-play]"); if (pl) { play(pl.dataset.play, +(pl.dataset.at || 0)); return; }
     if (t.closest("#back")) { closeFlow(false); select(null); return; }
     if (t.closest("#fprev")) return goStep(state.step - 1);

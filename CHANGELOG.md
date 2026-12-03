@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.6.2
 
+- **Fix:** a plan in the inbox could not be approved when the person took the recommended pick on each call: Approve said "Answer the calls first". The page saved the recommended pick as no answer, and a decision with `answered` counted as open. The page now saves the index of the picked option, moves a picked call out of "Needs your answer", and counts the badge down. A second press on the pick takes it back.
+- **Approve with a call left open:** it takes the recommended option, and the agent's text says `d-x = <option> (recommended, not picked)`. A call with only a note is told the same way.
 - **Fix:** a plan page stayed on "Laying out the states…" when a side state had no `anchor` and its parent held the whole flow: the layout threw "No column for …". Such a state now hangs under the main step it comes from (the nearest main state or decision before it), as the design rules say. If the layout fails for another reason, the page says why instead of waiting.
 - **Plan check:** a plan with a state the person sees and no `screens.js` now fails the new `screens` gate. Before, the page drew every such state as an empty card, and a reviewer read the plan as broken.
 

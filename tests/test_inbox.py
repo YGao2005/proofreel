@@ -383,10 +383,15 @@ def test_an_answer_saves_on_the_item_and_only_for_what_the_plan_has(box):
         inbox.answer(queued(box)["id"], "review", {"note": "x"})
 
 
-def test_approve_needs_every_call_and_the_agent_reads_the_answers(box):
+def test_approve_with_a_call_left_open_takes_the_recommended_pick_and_says_so(box):
     item = inbox.add(PLAN, on_approve="build it")
-    with pytest.raises(Problem, match="Answer the calls first: Which formats can the person export"):
-        inbox.decide(item["id"], "approve")
+    assert inbox.decide(item["id"], "approve")["decision"]["text"] == (
+        "Plan approved: Export a report. Calls: d-formats = PDF and CSV (recommended, not picked). "
+        "Recommended picks accepted for 3 others. Then: build it.")
+
+
+def test_approve_tells_the_agent_the_answers(box):
+    item = inbox.add(PLAN, on_approve="build it")
     inbox.answer(item["id"], "decision:d-formats", {"choice": 2})
     inbox.answer(item["id"], "decision:d-button", {"choice": 1})
     inbox.answer(item["id"], "state:done", {"note": "Show the\nfile size."})
@@ -402,7 +407,7 @@ def test_needs_work_and_reject_on_a_plan(box):
         inbox.decide(item["id"], "needs_work")
     inbox.answer(item["id"], "decision:d-formats", {"note": "Ask legal first."})
     assert inbox.decide(item["id"], "needs_work")["decision"]["text"] == (
-        "Plan needs work: Export a report. Calls: d-formats = no pick. "
+        "Plan needs work: Export a report. Calls: d-formats = PDF and CSV (recommended, not picked). "
         "Notes: decision d-formats (\"Which formats can the person export?\") \"Ask legal first.\". "
         "Recommended picks accepted for 3 others.")
     assert inbox.decide(inbox.add(PLAN)["id"], "reject", "Not now.")["decision"]["text"] == (
@@ -448,6 +453,36 @@ def test_the_plan_page_saves_a_pick_and_a_note_through_the_inbox_and_the_inbox_o
     assert decided["answers"]["decision:d-formats"]["note"] == "Keep the menu short."
     assert decided["decision"]["text"].startswith("Plan approved: Export a report. Calls: d-formats = PDF, CSV and XLSX")
     assert errors == []
+    tab.close()
+
+
+def test_the_plan_page_counts_a_pick_of_the_recommended_option_and_approve_works_with_a_call_open(box, running, chrome):
+    item = inbox.add(PLAN)
+    tab = chrome.new_page(viewport={"width": 1400, "height": 860})
+    tab.goto(f"http://127.0.0.1:{running.server_port}/")
+    plan = tab.frame_locator("iframe")
+    plan.locator("#loading").wait_for(state="detached")
+    plan.locator('#tabs [data-tab="product"]').click()
+    row = plan.locator('[data-k="decision:d-formats"]')
+
+    def choice(want):
+        deadline = time.time() + 5
+        while (inbox.load(item["id"])["answers"].get("decision:d-formats") or {}).get("choice") != want:
+            assert time.time() < deadline, f"The inbox has no choice {want}."
+            time.sleep(0.05)
+
+    asking = lambda: "needs your answer" in plan.locator("#sbody").inner_text().lower()
+    assert asking() and plan.locator('#tabs [data-tab="product"] .tn').inner_text() == "1"
+    row.locator(".ih").click()
+    row.locator('[data-pick="1"]').click()
+    choice(1)
+    assert not asking() and plan.locator('#tabs [data-tab="product"] .tn').count() == 0
+    row.locator('[data-pick="1"]').click()
+    choice(None)
+    assert asking()
+    tab.click("button[aria-label='Approve']")
+    tab.wait_for_selector(".toast")
+    assert inbox.load(item["id"])["decision"]["text"].startswith("Plan approved: Export a report. Calls: d-formats = PDF and CSV (recommended, not picked)")
     tab.close()
 
 
