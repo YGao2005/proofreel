@@ -5,10 +5,13 @@
 - **The video looks edited, but no one edits it.** A drawn pointer glides to each click on a slight arc. Each click
   presses and sends out a ring. The camera zooms in before each action, pans to the next one when it is near, and
   zooms out when the work moves on. Each step is a caption, and each action and check is a chip. Time with no
-  change on the screen plays at up to 8x, with a smooth ramp in and out.
+  change on the screen plays at up to 8x (faster when the video is over its target, see below), with a smooth ramp in
+  and out.
 - **The video fits about 30 s.** Busy time plays at up to 2.5x when the session is long, a wait for the screen plays
   at 3x, and a badge shows the speed whenever it is above 1x. If the video is still over its target, time with no
-  change plays faster than 8x (up to 96x), so a long stall costs seconds of video. Actions and checks keep their speed.
+  change plays faster than 8x (up to 96x), so a long stall costs seconds of video. Only time with no change plays that
+  fast: a wait for the screen stays at 3x (7.5x in a long session), so a long wait stays in the video, and a run with
+  many actions can stay over its target.
 
 ## Screens it can record
 

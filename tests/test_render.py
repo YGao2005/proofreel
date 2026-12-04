@@ -7,7 +7,7 @@ from PIL import Image
 
 from proofreel import render
 from proofreel.demo import demo
-from proofreel.motion import FAST, FPS, HOLD, Camera, Pointer, fit, spans, timeline
+from proofreel.motion import FAST, FPS, HOLD, MOST, WAITING, Camera, Pointer, fit, spans, timeline
 
 
 def test_timeline_ramps_and_slows_for_actions():
@@ -19,14 +19,67 @@ def test_timeline_ramps_and_slows_for_actions():
     assert near_click and max(near_click) < 1.05
 
 
+def clicks(*times):
+    return [{"t": float(t), "kind": "click"} for t in times]
+
+
+def planned(events, end, target):
+    return fit(spans([], events), end, target, holds=[e["t"] for e in events])
+
+
+def held(plan):
+    return [now for now, speed in plan if speed == 0]
+
+
 def test_a_long_stall_plays_fast_but_actions_stay_real_time():
-    events = [{"t": 5.0, "kind": "click"}, {"t": 905.0, "kind": "click"}]
-    plan = fit(spans([], events), 910, target=30, holds=[e["t"] for e in events])
-    assert len(plan) / FPS < 45
+    plan = planned(clicks(5, 905), 910, 30)
+    assert 25 < len(plan) / FPS <= 30
     near_click = [speed for now, speed in plan if 904.5 <= now <= 905.5 and speed]
     assert near_click and max(near_click) < 3
-    held = [now for now, speed in plan if speed == 0]
-    assert len(held) == 2 * round(HOLD * FPS) and abs(held[-1] - 905.0) < 1 / FPS
+    assert len(held(plan)) == 2 * round(HOLD * FPS) and abs(held(plan)[-1] - 905.0) < 1 / FPS
+
+
+def test_idle_time_speeds_up_only_as_far_as_the_target_needs():
+    """60 clicks 9 s apart: every gap is short, so speed never reaches the idle plateau, but a higher idle speed
+    still shortens the video."""
+    events = clicks(*range(5, 545, 9))
+    for target in (150, 180):
+        plan = planned(events, 545, target)
+        assert target - 6 < len(plan) / FPS <= target, (target, len(plan) / FPS)
+
+
+def test_busy_time_speeds_up_only_as_far_as_the_target_needs():
+    """15 clicks 2 s apart: idle time at MOST is not enough, but busy time at the full 2.5x is far too much (17 s)."""
+    plan = planned(clicks(*range(2, 32, 2)), 32, 30)
+    assert 28 < len(plan) / FPS <= 30
+
+
+def test_a_run_that_cannot_fit_plays_its_idle_time_at_the_most():
+    events = clicks(*range(5, 545, 9))
+    plan = planned(events, 545, 30)
+    assert plan == timeline(spans([], events), 545, fast=MOST, base=2.5, holds=[e["t"] for e in events])
+    assert len(plan) / FPS > 30
+
+
+def test_a_wait_event_plays_at_its_own_speed_however_long_it_is():
+    """The idle speed-up is for time with no change on the screen; a wait the agent made plays at 3x (or 3 x the busy
+    speed when the video is over), so its length stays in the video."""
+    events = [{"t": 5.0, "kind": "click"}, {"t": 10.0, "kind": "wait", "end": 610.0}]
+    plan = fit(spans([], events), 615, 30, holds=[5.0])
+    inside = [speed for now, speed in plan if 100 <= now <= 500]
+    assert inside and max(inside) <= WAITING * 2.5 + 0.01
+    assert len(plan) / FPS > 60
+
+
+@pytest.mark.parametrize("events, end", [
+    (clicks(2, 10), 14),
+    (clicks(*range(5, 42, 7)), 44),
+    (clicks(5, 905), 910),
+    (clicks(*range(2, 32, 2)), 32),
+], ids=["fits at once", "busy time faster fits", "idle time faster fits", "busy and idle time faster"])
+def test_click_holds_survive_every_way_fit_plans(events, end):
+    plan = planned(events, end, 30)
+    assert len(held(plan)) == len(events) * round(HOLD * FPS)
 
 
 def test_camera_view_stays_on_the_screen():
