@@ -9,6 +9,7 @@ Chrome outlives the command that starts it, so a watchdog (idle.py) starts with 
 seconds (default 30 min) with no proofreel command and no recording (the beat file).
 """
 
+import contextlib
 import json
 import os
 import platform
@@ -46,6 +47,30 @@ def pidfile():
 
 def beat():
     return FOLDER / f"{MACHINE}.beat"
+
+
+def log():
+    return FOLDER / f"{MACHINE}.log"
+
+
+def idle_log():
+    return FOLDER / f"{MACHINE}.idle.log"
+
+
+def note(line):
+    """The idle watchdog says why it ended the browser. The line has a file of its own: Chrome writes its log at its own
+    offset and floods it on a Mac, so a line in that log is overwritten, or pushed out of the tail that output reads.
+    A write that fails (a full disk) is dropped: the line explains, and must not keep the watchdog from ending Chrome."""
+    with contextlib.suppress(OSError):
+        idle_log().write_text(line + "\n")
+
+
+def output():
+    """What a person reads when the browser is lost: the end of Chrome's log, then what the idle watchdog says. Without
+    its line, the watchdog had not ended the browser: Chrome ended on its own, or the watchdog had not seen it yet."""
+    chrome_said = log().read_text().strip()[-1200:] or "none"
+    ended = idle_log().read_text().strip() if idle_log().exists() else "The idle watchdog had not ended the browser."
+    return f"{chrome_said}\n{ended}"
 
 
 def idle_seconds():
@@ -102,12 +127,12 @@ def boot(size=SIZE):
         lock.unlink()
     idle = idle_seconds()
     port = free_port()
-    log = FOLDER / f"{MACHINE}.log"
     args = [find_chrome(), "--headless=new", "--remote-debugging-address=127.0.0.1", f"--remote-debugging-port={port}",
             f"--user-data-dir={folder(MACHINE)}", f"--window-size={size.replace('x', ',')}",
             "--force-device-scale-factor=1", "--mute-audio", "--hide-scrollbars", "--no-first-run",
             "--no-default-browser-check", *shlex.split(os.environ.get("PROOFREEL_CHROME_FLAGS", "")), "about:blank"]
-    with open(log, "w") as out:
+    idle_log().unlink(missing_ok=True)
+    with open(log(), "w") as out:
         proc = subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 start_new_session=True)
     address = f"{SCHEME}127.0.0.1:{port}"
@@ -125,12 +150,15 @@ def boot(size=SIZE):
                 quit_chrome()
                 why = (f"it ended with code {proc.returncode}" if proc.returncode is not None else
                        f"its DevTools port {port} did not answer in {START_SECONDS} s")
-                raise Problem(f"Chrome did not start: {why}. Its output: {log.read_text().strip()[-1200:] or 'none'} "
-                              f"(see {log}). Flags for Chrome, such as --no-sandbox in a container, go in "
+                raise Problem(f"Chrome did not start: {why}. Its output: {output()} "
+                              f"(see {log()}). Flags for Chrome, such as --no-sandbox in a container, go in "
                               f"PROOFREEL_CHROME_FLAGS.") from None
             time.sleep(0.1)
-    with WebScreen(address) as screen:
-        screen.fit(*map(int, size.split("x")))
+    try:
+        with WebScreen(address) as screen:
+            screen.fit(*map(int, size.split("x")))
+    except Problem as problem:
+        raise Problem(f"{problem} Its output: {output()} (see {log()}).") from None
     beat().touch()
     return {"vm": MACHINE, "pid": proc.pid, "screen": address, "screen_password": "", "size": size, "beat": str(beat())}
 
