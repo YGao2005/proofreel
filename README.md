@@ -178,7 +178,7 @@ pytest -q
 ```
 
 `tools/readme_media.py review-acme` makes the tour above again, `tools/example_page.py` makes the example page, and
-`tools/agent_cost.py` measures what a proof costs a coding agent in tokens. Changes are in [CHANGELOG.md](CHANGELOG.md).
+`tools/agent_cost.py` measures what a proof costs a coding agent in tokens. Changes are in [CHANGELOG.md](CHANGELOG.md). How to work on proofreel (changelog fragments, worktrees, tests, releases): [AGENTS.md](AGENTS.md).
 
 ## License
 
