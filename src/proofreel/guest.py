@@ -83,9 +83,6 @@ class Guest:
         """A process with this exact name runs in the run VM."""
         return run.ssh(f"pgrep -x {shlex.quote(process)}", check=False, timeout=30).returncode == 0
 
-    def open(self, run, screen, url):
-        return self.command(run, f"open {shlex.quote(url)}")
-
 
 class MacOS(Guest):
     name = "macos"
@@ -97,6 +94,9 @@ class MacOS(Guest):
     modifiers = {"fn", "option", "roption", "command", "rcommand", "control", "rcontrol", "shift", "rshift"}
     home = "/Users/Shared/proofreel"
     ax = True
+
+    def open(self, run, screen, url):
+        return self.command(run, f"open {shlex.quote(url)}")
 
     def mark(self, run):
         crash.mark(run)

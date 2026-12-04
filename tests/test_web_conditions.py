@@ -3,12 +3,10 @@ import itertools
 import json
 import re
 import threading
-import time
 
 import pytest
 
 from proofreel import Problem, cli, conditions, emulation, page, screen, suite, vm
-from proofreel import chrome as runner
 
 NAMES = itertools.count()
 PAGE = b"<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>t</title><h1>Hello</h1>"

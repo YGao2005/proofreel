@@ -106,7 +106,6 @@ def test_a_session_is_found_by_its_folder_or_its_bare_name(tmp_path, monkeypatch
 
 
 def test_a_check_that_another_tool_decided_is_logged_as_reported_and_a_run_records_its_commit(home, monkeypatch, alive):
-    import json
     from proofreel import cli, session
     monkeypatch.setattr(session, "revision", lambda cwd=None: "abc1234, uncommitted changes")
     started = {}

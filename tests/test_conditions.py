@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from proofreel import Problem, cli, conditions, crash, flow, plugins, probes, vm
+from proofreel import Problem, cli, conditions, crash, flow, plugins, probes
 
 
 def write_condition(folder, folder_name="fake-thing", **fields):

@@ -8,7 +8,6 @@ reason and the times it read (chrome.note): a failure of `vm up` shows it with C
 """
 
 import json
-import os
 import shutil
 import sys
 import time
