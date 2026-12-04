@@ -1,6 +1,7 @@
 import http.server
 import threading
 import json
+import re
 import subprocess
 import sys
 import textwrap
@@ -318,6 +319,84 @@ def test_a_browser_that_ends_at_start_says_how_it_ended(home, monkeypatch, tmp_p
     with pytest.raises(Problem, match=r"Chrome did not start: it ended with code 3\. Its output: no display here\n"
                                           r"The idle watchdog had not ended the browser\."):
         vm.up("web")
+
+
+def hanging_chrome(tmp_path, hangs):
+    """A Chrome that does not answer on its first `hangs` starts (it stays up and says nothing), then answers once.
+    Each start prints its number and its pid."""
+    marker = tmp_path / "starts"
+    fake = tmp_path / "fake-chrome"
+    fake.write_text(f"#!{sys.executable}\n" + textwrap.dedent(f"""
+        import http.server, os, sys, time
+        port = next(int(a.split("=")[1]) for a in sys.argv if a.startswith("--remote-debugging-port="))
+        starts = len(open({str(marker)!r}).read()) if os.path.exists({str(marker)!r}) else 0
+        open({str(marker)!r}, "a").write("x")
+        print("start", starts + 1, "pid", os.getpid(), flush=True)
+        if starts < {hangs}:
+            time.sleep(300)
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{{}}")
+
+            def log_message(self, *_):
+                pass
+
+        http.server.HTTPServer(("127.0.0.1", port), Answer).handle_request()
+    """))
+    fake.chmod(0o755)
+    return fake
+
+
+class Fits:
+    def __init__(self, address):
+        self.address = address
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def fit(self, width, height):
+        pass
+
+
+def pids(text):
+    return [int(pid) for pid in re.findall(r"pid (\d+)", text)]
+
+
+def test_a_browser_that_does_not_answer_is_ended_and_started_once_more(home, monkeypatch, tmp_path):
+    """The Chrome of a fresh CI runner stayed up and never opened its DevTools port (issues 103 and 116). The second
+    start answers. The first is killed at once: a Chrome that never answered has nothing to write."""
+    monkeypatch.setattr(chrome, "find_chrome", lambda: str(hanging_chrome(tmp_path, hangs=1)))
+    monkeypatch.setattr(chrome, "WebScreen", Fits)
+    monkeypatch.setattr(chrome, "RETRY_AFTER", 1)
+    started = time.time()
+    try:
+        vm.up("web")
+    finally:
+        chrome.stop()
+    assert time.time() - started < 8
+    said = chrome.log().read_text()
+    assert re.search(r"(?s)start 1 pid \d+\nproofreel: Chrome did not answer in 1 s; ended it, and started it again\.\n"
+                     r"start 2 pid \d+", said), said
+    assert not vm.alive(pids(said)[0])
+
+
+def test_a_browser_that_does_not_answer_twice_says_so_and_leaves_nothing_running(home, monkeypatch, tmp_path):
+    monkeypatch.setattr(chrome, "find_chrome", lambda: str(hanging_chrome(tmp_path, hangs=2)))
+    monkeypatch.setattr(chrome, "RETRY_AFTER", 1)
+    monkeypatch.setattr(chrome, "START_SECONDS", 2)
+    started = time.time()
+    with pytest.raises(Problem, match=r"(?s)Chrome did not start: its DevTools port \d+ did not answer in 1 s, nor in 2 s "
+                                      r"after it was started again\. Its output: start 1 pid \d+\nproofreel: .*\n"
+                                      r"start 2 pid \d+\n"):
+        vm.up("web")
+    assert time.time() - started < 8
+    assert not any(vm.alive(pid) for pid in pids(chrome.log().read_text()))
 
 
 @pytest.mark.parametrize("ended, says", [(True, r"proofreel idle watchdog: ended the browser\. Quiet: this one\."),

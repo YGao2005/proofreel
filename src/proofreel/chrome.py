@@ -32,6 +32,7 @@ SIZE = "1440x900"
 FLUSH_SECONDS = 6
 IDLE_SECONDS = 1800
 START_SECONDS = 30
+RETRY_AFTER = 15
 PLAYWRIGHT = Path.home() / ("Library/Caches" if platform.system() == "Darwin" else ".cache") / "ms-playwright"
 GOOGLE_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SKIP = shutil.ignore_patterns("Singleton*", "DevToolsActivePort")
@@ -121,39 +122,66 @@ def up(name, info, display=None, memory=None, cpu=None, warmable=False):
     return boot(size)
 
 
-def boot(size=SIZE):
-    """Start Chrome on the run profile, and return the run record once its DevTools port answers."""
-    for lock in folder(MACHINE).glob("Singleton*"):
-        lock.unlink()
-    idle = idle_seconds()
+def launch(size, idle):
+    """Start Chrome on the run profile, and the watchdog beside it. Chrome adds to the log, so a second start leaves
+    what the first one said. Returns (the process, the DevTools port)."""
     port = free_port()
     args = [find_chrome(), "--headless=new", "--remote-debugging-address=127.0.0.1", f"--remote-debugging-port={port}",
             f"--user-data-dir={folder(MACHINE)}", f"--window-size={size.replace('x', ',')}",
             "--force-device-scale-factor=1", "--mute-audio", "--hide-scrollbars", "--no-first-run",
             "--no-default-browser-check", *shlex.split(os.environ.get("PROOFREEL_CHROME_FLAGS", "")), "about:blank"]
     idle_log().unlink(missing_ok=True)
-    with open(log(), "w") as out:
+    with open(log(), "a") as out:
         proc = subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 start_new_session=True)
-    address = f"{SCHEME}127.0.0.1:{port}"
-    pidfile().write_text(f"{proc.pid} {address}")
+    pidfile().write_text(f"{proc.pid} {SCHEME}127.0.0.1:{port}")
     subprocess.Popen([sys.executable, "-m", "proofreel.idle", str(FOLDER), str(idle), str(vm.CURRENT)],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    deadline = time.time() + START_SECONDS
+    return proc, port
+
+
+def answered(proc, port, seconds):
+    """True once the DevTools port of Chrome answers, False when it has not in `seconds`. Chrome that ended is a Problem:
+    it will not answer on a second start either."""
+    deadline = time.time() + seconds
     while True:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=2) as answer:
                 json.load(answer)
-            break
+            return True
         except (OSError, ValueError):
-            if proc.poll() is not None or time.time() > deadline:
+            if proc.poll() is not None:
                 quit_chrome()
-                why = (f"it ended with code {proc.returncode}" if proc.returncode is not None else
-                       f"its DevTools port {port} did not answer in {START_SECONDS} s")
-                raise Problem(f"Chrome did not start: {why}. Its output: {output()} "
-                              f"(see {log()}). Flags for Chrome, such as --no-sandbox in a container, go in "
-                              f"PROOFREEL_CHROME_FLAGS.") from None
+                raise Problem(f"Chrome did not start: it ended with code {proc.returncode}. {what_to_read()}") from None
+            if time.time() > deadline:
+                return False
             time.sleep(0.1)
+
+
+def what_to_read():
+    return (f"Its output: {output()} (see {log()}). Flags for Chrome, such as --no-sandbox in a container, go in "
+            f"PROOFREEL_CHROME_FLAGS.")
+
+
+def boot(size=SIZE):
+    """Start Chrome on the run profile, and return the run record once its DevTools port answers. A Chrome that has not
+    answered in RETRY_AFTER s is killed and started once more, with START_SECONDS: on a fresh CI runner a first start
+    stayed up and never opened its port, and the next start answered (issues 103 and 116)."""
+    for lock in folder(MACHINE).glob("Singleton*"):
+        lock.unlink()
+    idle = idle_seconds()
+    log().write_text("")
+    proc, port = launch(size, idle)
+    if not answered(proc, port, RETRY_AFTER):
+        quit_chrome(flush=False)
+        with open(log(), "a") as out:
+            out.write(f"proofreel: Chrome did not answer in {RETRY_AFTER} s; ended it, and started it again.\n")
+        proc, port = launch(size, idle)
+        if not answered(proc, port, START_SECONDS):
+            quit_chrome(flush=False)
+            raise Problem(f"Chrome did not start: its DevTools port {port} did not answer in {RETRY_AFTER} s, nor in "
+                          f"{START_SECONDS} s after it was started again. {what_to_read()}")
+    address = f"{SCHEME}127.0.0.1:{port}"
     try:
         with WebScreen(address) as screen:
             screen.fit(*map(int, size.split("x")))
@@ -183,18 +211,20 @@ def end_helpers():
         time.sleep(0.05)
 
 
-def quit_chrome():
+def quit_chrome(flush=True):
     """End the run's Chrome. It is asked to close itself first, so it writes its cookies and storage through its
-    helpers; then SIGTERM, then SIGKILL for one that hangs. Last, its helpers. The idle watchdog ends the same Chrome, so
-    the pid file may go while this runs: the one that is second finds nothing left to do, and that is no error."""
+    helpers; then SIGTERM, then SIGKILL for one that hangs. Last, its helpers. flush=False: a Chrome whose DevTools port
+    never answered has nothing to write, so it is killed at once. The idle watchdog ends the same Chrome, so the pid file
+    may go while this runs: the one that is second finds nothing left to do, and that is no error."""
     try:
         pid, address = pidfile().read_text().split()
     except FileNotFoundError:
         return
     pid = int(pid)
     if alive(pid) and mine(pid):
-        for step, seconds in ((lambda: close_browser(address), 10), (lambda: os.kill(pid, signal.SIGTERM), 5),
-                              (lambda: os.kill(pid, signal.SIGKILL), 3)):
+        steps = ((lambda: close_browser(address), 10), (lambda: os.kill(pid, signal.SIGTERM), 5),
+                 (lambda: os.kill(pid, signal.SIGKILL), 3))
+        for step, seconds in steps if flush else steps[-1:]:
             step()
             end = time.time() + seconds
             while alive(pid) and time.time() < end:

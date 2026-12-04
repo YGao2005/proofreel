@@ -251,6 +251,9 @@ proofreel vm down
   after 30 min with no proofreel command. Start it again: proofreel vm up web." `vm down` ends the watchdog. It writes
   why it ended the browser (quiet or gone, and the times it read) to `~/.proofreel/chrome/pr-run.vm.idle.log`, and a `vm up`
   that loses Chrome shows that line after what Chrome printed (`~/.proofreel/chrome/pr-run.vm.log`).
+- A Chrome whose DevTools port has not answered in 15 s is killed, and started once more with 30 s. On a fresh CI runner
+  a first start stayed up and never opened its port. The log keeps what both starts printed, with a line between them
+  that says Chrome was started again. A Chrome that ends with a code is not started again: it would end the same way.
 - Chrome is `--headless=new --mute-audio --hide-scrollbars`, and its DevTools port listens on 127.0.0.1 only. The run
   record's `screen` is `cdp://127.0.0.1:<port>` (a VNC run has `host::port`). `--vnc cdp://127.0.0.1:<port>` drives
   any Chrome that you started with `--remote-debugging-port`.
