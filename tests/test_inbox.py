@@ -136,6 +136,15 @@ def test_the_decision_texts_carry_the_comments_each_on_its_own_line(box):
         inbox.decide(item["id"], "approve_next")
 
 
+def test_a_decision_is_never_dated_after_the_moment_it_was_made(box, monkeypatch):
+    """Rounding to the millisecond must not date it ahead, or `check` right after the press reads nothing."""
+    item = queued(box)
+    monkeypatch.setattr(inbox.time, "time", lambda: 1000.0007)
+    decided = inbox.decide(item["id"], "approve")
+    assert decided["decision"]["at"] <= 1000.0007
+    assert inbox.delivered(decided)
+
+
 def test_wait_with_a_timeout_exits_2(box, capsys):
     item = queued(box)
     assert cli.command(["inbox", "wait", item["id"], "--timeout", "0.1"]) == 2
