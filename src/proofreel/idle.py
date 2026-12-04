@@ -30,9 +30,9 @@ def stopped(address, message):
             temp.replace(vm.CURRENT)
 
 
-def reason(pid, gone, pidfile_age, beat_age, idle):
+def reason(pid, closed, gone, pidfile_age, beat_age, idle):
     """The line for chrome.note: which end it was (Chrome gone, or no command for too long), and the times it read."""
-    if gone > 1:
+    if closed:
         why = f"Gone: Chrome (pid {pid}) was not running at {gone} checks in a row."
     elif beat_age is None:
         why = "Quiet: no beat file, so START_SECONDS and then the idle limit passed."
@@ -58,12 +58,13 @@ def watch(idle):
         pidfile_age = now - chrome.pidfile().stat().st_mtime
         beat_age = now - beat.stat().st_mtime if beat.exists() else None
         quiet = pidfile_age - chrome.START_SECONDS if beat_age is None else beat_age
-        if gone > 1 or quiet > idle:
+        closed = gone > 1
+        if closed or quiet > idle:
             break
     minutes = f"{idle / 60:g} min" if idle >= 60 else f"{idle:g} s"
-    stopped(address, f"The browser stopped after {minutes} with no proofreel command. Start it again: proofreel vm up web."
-            if gone <= 1 else "The browser closed. Start it again: proofreel vm up web.")
-    chrome.note(reason(pid, gone, pidfile_age, beat_age, idle))
+    stopped(address, "The browser closed. Start it again: proofreel vm up web." if closed else
+            f"The browser stopped after {minutes} with no proofreel command. Start it again: proofreel vm up web.")
+    chrome.note(reason(pid, closed, gone, pidfile_age, beat_age, idle))
     chrome.quit_chrome()
     shutil.rmtree(chrome.folder(vm.MACHINE), ignore_errors=True)
     beat.unlink(missing_ok=True)

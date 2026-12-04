@@ -9,6 +9,7 @@ Chrome outlives the command that starts it, so a watchdog (idle.py) starts with 
 seconds (default 30 min) with no proofreel command and no recording (the beat file).
 """
 
+import contextlib
 import json
 import os
 import platform
@@ -58,8 +59,10 @@ def idle_log():
 
 def note(line):
     """The idle watchdog says why it ended the browser. The line has a file of its own: Chrome writes its log at its own
-    offset and floods it on a Mac, so a line in that log is overwritten, or pushed out of the tail that output reads."""
-    idle_log().write_text(line + "\n")
+    offset and floods it on a Mac, so a line in that log is overwritten, or pushed out of the tail that output reads.
+    A write that fails (a full disk) is dropped: the line explains, and must not keep the watchdog from ending Chrome."""
+    with contextlib.suppress(OSError):
+        idle_log().write_text(line + "\n")
 
 
 def output():

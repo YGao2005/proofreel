@@ -106,12 +106,15 @@ def age(path, clock, seconds):
     os.utime(path, (clock.now - seconds, clock.now - seconds))
 
 
-def test_a_watchdog_that_ends_a_quiet_browser_says_why_before_it_quits_chrome(watched, monkeypatch):
+@pytest.mark.parametrize("checks", [[], [True, False]], ids=["Chrome running", "Chrome not seen at the last check"])
+def test_a_watchdog_that_ends_a_quiet_browser_says_why_before_it_quits_chrome(watched, monkeypatch, checks):
+    """One check that does not see Chrome is not gone: the browser is quiet, and the line and the run record say so."""
     clock, seen = watched
     age(chrome.pidfile(), clock, 12.5)
     chrome.beat().touch()
     age(chrome.beat(), clock, 1.5)
-    monkeypatch.setattr(idle, "alive", lambda pid: True)
+    answers = iter(checks)
+    monkeypatch.setattr(idle, "alive", lambda pid: next(answers, True))
     idle.watch(3)
     line = ("proofreel idle watchdog: ended the browser. Quiet: no proofreel command within the idle limit. "
             "Times: pid file 14.5 s old, beat file 3.5 s old, idle limit 3 s, START_SECONDS 30 s.")
@@ -151,3 +154,21 @@ def test_a_watchdog_that_leaves_because_the_run_ended_writes_nothing(watched, mo
     monkeypatch.setattr(idle.time, "sleep", lambda seconds: chrome.pidfile().unlink())
     idle.watch(3)
     assert chrome.output() == "[ERROR:fake] Chrome says hi\nThe idle watchdog had not ended the browser." and seen == []
+
+
+def test_a_watchdog_whose_line_cannot_be_written_still_ends_the_browser(watched, monkeypatch):
+    """The line is a diagnostic. A write that fails (a full disk, here a folder in its place) must not stop the
+    watchdog before it quits Chrome and removes the profile and the beat file."""
+    clock, _ = watched
+    quit_calls = []
+    monkeypatch.setattr(chrome, "quit_chrome", lambda: quit_calls.append(True))
+    chrome.idle_log().mkdir()
+    (chrome.folder(vm.MACHINE) / "Default").mkdir(parents=True)
+    age(chrome.pidfile(), clock, 12.5)
+    chrome.beat().touch()
+    age(chrome.beat(), clock, 1.5)
+    monkeypatch.setattr(idle, "alive", lambda pid: True)
+    idle.watch(3)
+    assert quit_calls == [True]
+    assert not chrome.folder(vm.MACHINE).exists() and not chrome.beat().exists()
+    assert json.loads(vm.CURRENT.read_text())["stopped"].startswith("The browser stopped after 3 s with no proofreel command.")
