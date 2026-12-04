@@ -122,13 +122,29 @@
     for (const t of M.transitions) if (t.via === d && !skip(t)) { if (!by.has(t.to)) by.set(t.to, []); by.get(t.to).push(t.branch || t.event); }
     return [...by].map(([to, ls]) => ({ t: "exit", id: "exit:" + d + ":" + to, to, lb: { text: ls.join(" · ") }, of: d }));
   };
+  // WHY: a side state with no anchor hangs under the main step it comes from: the nearest main state (or decision) before it, else the first.
+  const cameFrom = id => {
+    const seen = new Set([id]);
+    for (let edge = [id]; edge.length;) {
+      const next = [];
+      for (const x of edge) for (const t of M.transitions) {
+        if (t.global || t.to !== x) continue;
+        for (const f of [t.via, t.from]) {
+          if (!f || seen.has(f)) continue;
+          if (MAIN.includes(f)) return f;
+          seen.add(f); next.push(f);
+        }
+      }
+      edge = next;
+    }
+    return HOME;
+  };
   function layout() {
     const anchorOf = new Map(), atomsAt = new Map();
     for (const s of M.states) {
       if (!s.parent || s.view_of || s.kind === "history" || kids.has(s.id) || MAIN.includes(s.id)) continue;
       const u = unitOf(s.id);
-      const a = regionOf(s.id) === M.before ? "before" : s.anchor || S.get(u).anchor || MAIN.filter(m => m === u || ancestors(m).includes(u)).pop();
-      if (!a) throw new Error("No column for " + s.id);
+      const a = regionOf(s.id) === M.before ? "before" : s.anchor || S.get(u).anchor || MAIN.filter(m => m === u || ancestors(m).includes(u)).pop() || cameFrom(s.id);
       anchorOf.set(s.id, a);
       const k = a + "|" + u; if (!atomsAt.has(k)) atomsAt.set(k, { col: a, u, atoms: [] }); atomsAt.get(k).atoms.push(s.id);
     }
@@ -699,5 +715,5 @@
     layout(); render(); setMode(state.mode); open(); $("#loading").remove(); ready = true;
     if (q.get("sel")) select(q.get("sel"));
     if (q.get("ex")) play(q.get("ex"), +(q.get("step") || 0));
-  });
+  }).catch(e => { $("#loading").textContent = "This plan cannot be drawn: " + (e?.message || e); $("#loading").setAttribute("role", "alert"); });
 })();
