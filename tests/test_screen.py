@@ -180,10 +180,24 @@ def test_a_check_in_the_box_of_the_first_line_finds_a_wrapped_phrase(paragraph):
     assert cli.check(args("check", "text", "fixed epochs", "0", "--in", "0,120,800,30"), None, None)[0] is False
 
 
-def test_a_phrase_on_one_line_is_found_once_though_a_line_follows_it(paragraph):
+def test_a_phrase_on_one_line_is_found_once_though_a_line_is_next_to_it(paragraph):
     assert [(m["x"], m["y"]) for m in screen.find(None, "fixed")] == [(250, 100)]
     assert [(m["x"], m["y"]) for m in screen.find(None, "epochs")] == [(100, 124)]
     stacked = [line("Import", 100, 50, h=18), line("Export", 100, 74, h=18)]
     assert [m["y"] for m in screen.matches(stacked, "Import")] == [50]
     assert [m["y"] for m in screen.matches(stacked, "Export")] == [74]
     assert [m["text"] for m in screen.matches(stacked, "Import Export")] == ["Import Export"]
+
+
+def test_a_phrase_that_wraps_is_found_though_the_same_phrase_is_alone_on_the_second_line(monkeypatch):
+    lines = [line("go to the next", 100, 100, h=18), line("step. The next step is", 100, 124, h=18)]
+    assert [(m["x"], m["y"], m["w"]) for m in screen.matches(lines, "next step")] == [(200, 124, 90), (250, 100, 40)]
+    monkeypatch.setattr(cli, "screen_text", lambda s: lines)
+    assert cli.locate(args("click-text", "next step", "--nth", "2", "--timeout", "0"), None, None)[1] == (270, 109)
+
+
+def test_a_phrase_on_one_line_is_found_once_though_the_box_of_the_line_is_not_the_box_of_its_words():
+    """Apple Vision boxes a line a little taller than the words in it, so the boxes of two matches cannot tell them apart."""
+    lines = [{**line("Save changes", 100, 100, h=18), "y": 99, "h": 20}, line("Cancel", 100, 124, h=18)]
+    assert [m["y"] for m in screen.matches(lines, "Save changes")] == [99]
+    assert [m["y"] for m in screen.matches(lines, "Cancel")] == [124]

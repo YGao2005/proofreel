@@ -264,14 +264,21 @@ def inside(point, box):
 def matches(lines, text, box=None):
     """Lines that are the text, then lines that contain it, cut to the words that hold it. Case and look-alike
     letters are ignored. A phrase may wrap onto a second line: its match is on the first line. A line joined with the
-    one under it (see wrapped) matches only a phrase that neither line holds alone. box (x, y, w, h) keeps the
-    matches in it."""
+    one under it (see wrapped) matches only a phrase that runs over the break between the two lines, and a phrase
+    inside one line is the match of that line. box (x, y, w, h) keeps the matches in it."""
     lines = wrapped(lines)
     want = fold(text)
     exact = [line for line in lines if fold(line["text"]) == want]
     found = exact + [narrowed(line, want) for line in lines if want in fold(line["text"]) and line not in exact
-                     and not any(want in fold(part["text"]) for part in line.get("parts", ()))]
+                     and ("parts" not in line or wraps(line, want))]
     return [match for match in found if box is None or inside(center(match), box)]
+
+
+def wraps(joined, want):
+    """True when the first place the text is in a joined line (see wrapped) runs over the break between its lines."""
+    first, below = (fold(part["text"]) for part in joined["parts"])
+    start = f"{first} {below}".find(want)
+    return 0 <= start < len(first) < start + len(want)
 
 
 def narrowed(line, want):
