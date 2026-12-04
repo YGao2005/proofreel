@@ -63,10 +63,11 @@ def note(line):
 
 
 def output():
-    """What a person reads when the browser is lost: the end of Chrome's log, then why the idle watchdog ended the
-    browser, if it did."""
+    """What a person reads when the browser is lost: the end of Chrome's log, then what the idle watchdog says. Without
+    its line, the watchdog had not ended the browser: Chrome ended on its own, or the watchdog had not seen it yet."""
     chrome_said = log().read_text().strip()[-1200:] or "none"
-    return f"{chrome_said}\n{idle_log().read_text().strip()}" if idle_log().exists() else chrome_said
+    ended = idle_log().read_text().strip() if idle_log().exists() else "The idle watchdog had not ended the browser."
+    return f"{chrome_said}\n{ended}"
 
 
 def idle_seconds():

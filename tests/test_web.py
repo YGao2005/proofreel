@@ -315,13 +315,17 @@ def test_a_browser_that_ends_at_start_says_how_it_ended(home, monkeypatch, tmp_p
     fake.write_text("#!/bin/sh\necho 'no display here'\nexit 3\n")
     fake.chmod(0o755)
     monkeypatch.setattr(chrome, "find_chrome", lambda: str(fake))
-    with pytest.raises(Problem, match=r"Chrome did not start: it ended with code 3\. Its output: no display here"):
+    with pytest.raises(Problem, match=r"Chrome did not start: it ended with code 3\. Its output: no display here\n"
+                                          r"The idle watchdog had not ended the browser\."):
         vm.up("web")
 
 
-def test_a_browser_lost_while_it_fits_says_what_it_printed_and_why_its_watchdog_ended_it(home, monkeypatch, tmp_path):
-    """The Chrome of the flaky run answered at start and was gone at the fit. What it printed, and the line of its
-    watchdog, are what a person has to read. A line of an earlier browser is not."""
+@pytest.mark.parametrize("ended, says", [(True, r"proofreel idle watchdog: ended the browser\. Quiet: this one\."),
+                                         (False, r"The idle watchdog had not ended the browser\.")])
+def test_a_browser_lost_while_it_fits_says_what_it_printed_and_what_its_watchdog_said(home, monkeypatch, tmp_path, ended, says):
+    """The Chrome of the flaky run answered at start and was gone at the fit. What it printed, and what its watchdog
+    said (its line, or that it had not ended the browser), are what a person has to read. A line of an earlier
+    browser is not."""
     fake = tmp_path / "fake-chrome"
     fake.write_text(f"#!{sys.executable}\n" + textwrap.dedent("""
         import http.server, sys
@@ -352,7 +356,8 @@ def test_a_browser_lost_while_it_fits_says_what_it_printed_and_why_its_watchdog_
             pass
 
         def fit(self, width, height):
-            chrome.note("proofreel idle watchdog: ended the browser. Quiet: this one.")
+            if ended:
+                chrome.note("proofreel idle watchdog: ended the browser. Quiet: this one.")
             raise Problem(f"The browser at {self.address} stopped answering (WebSocketConnectionClosedException()).")
 
     monkeypatch.setattr(chrome, "find_chrome", lambda: str(fake))
@@ -361,8 +366,7 @@ def test_a_browser_lost_while_it_fits_says_what_it_printed_and_why_its_watchdog_
     chrome.note("proofreel idle watchdog: ended the browser. Quiet: an earlier one.")
     try:
         with pytest.raises(Problem, match=r"stopped answering \(WebSocketConnectionClosedException\(\)\)\. Its output: "
-                                          r"no sandbox here\nproofreel idle watchdog: ended the browser\. Quiet: this one\. "
-                                          r"\(see .*\.log\)\."):
+                                          rf"no sandbox here\n{says} \(see .*\.log\)\."):
             vm.up("web")
     finally:
         chrome.stop()
