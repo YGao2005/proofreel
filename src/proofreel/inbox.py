@@ -8,6 +8,7 @@ so they need no server.
 import hmac
 import http.server
 import json
+import math
 import mimetypes
 import os
 import re
@@ -227,6 +228,11 @@ def message(item, verdict, text):
     return said + notes(item)
 
 
+def stamp():
+    """The time now to the millisecond, rounded down: rounded up, a decision could be dated ahead of the clock."""
+    return math.floor(time.time() * 1000) / 1000
+
+
 def decide(id, verdict, text="", drafts=None):
     """Record the decision of the person, with the comments on the page. Returns the item. Problem when it is not
     valid or already made. drafts: for a plan, the note texts that the person typed and did not save."""
@@ -239,7 +245,7 @@ def decide(id, verdict, text="", drafts=None):
         return decide_plan(item, verdict, text, drafts or {})
     if not text and (verdict == "approve_next" or verdict == "needs_work" and not item.get("comments")):
         raise Problem("This decision needs a text.")
-    item = {**item, "decision": {"verdict": verdict, "text": message(item, verdict, text), "at": round(time.time(), 3)}}
+    item = {**item, "decision": {"verdict": verdict, "text": message(item, verdict, text), "at": stamp()}}
     save(item)
     return item
 
@@ -254,7 +260,7 @@ def decide_plan(item, verdict, text, drafts):
     if (verdict == "approve_next" and not text) or (verdict == "needs_work" and not text and not said):
         raise Problem("This decision needs a text.")
     item = {**item, "answers": answers, "decision": {
-        "verdict": verdict, "text": plan.message(item, machine, answers, verdict, text) + notes(item), "at": round(time.time(), 3)}}
+        "verdict": verdict, "text": plan.message(item, machine, answers, verdict, text) + notes(item), "at": stamp()}}
     save(item)
     return item
 
