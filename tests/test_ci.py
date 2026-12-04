@@ -254,3 +254,10 @@ def test_the_test_job_uploads_the_chrome_logs_from_under_its_basetemp():
     assert paths and all(path.removeprefix("!").startswith(f"${{{{ runner.temp }}}}/{base}/") for path in paths)
     wanted = [path for path in paths if not path.startswith("!")]
     assert len(wanted) == 1 and wanted[0].endswith("/*.log") and fnmatch(runner.FOLDER.name, wanted[0].split("/")[-2])
+
+
+def test_the_test_job_runs_the_changelog_check():
+    # WHY: AGENTS.md says a pull request never edits CHANGELOG.md. The check fails when it adds an Unreleased section next
+    # to change fragments; without the step, nothing in CI would say so (changes/README.md).
+    steps = (ROOT / ".github" / "workflows" / "test.yml").read_text()
+    assert re.search(r"^\s*- run: python tools/changelog\.py check\s*$", steps, re.M)
