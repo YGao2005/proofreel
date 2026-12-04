@@ -43,20 +43,32 @@ def reason(pid, closed, gone, pidfile_age, beat_age, idle):
             f"idle limit {idle:g} s, START_SECONDS {chrome.START_SECONDS} s.")
 
 
+def age(path, now):
+    """Seconds since the file changed, or None when there is no file (another process removes them: vm down, or the
+    caller that ends the same Chrome)."""
+    try:
+        return now - path.stat().st_mtime
+    except FileNotFoundError:
+        return None
+
+
 def watch(idle):
     """Run until the browser ends. The pid file says which Chrome this watchdog guards."""
     mine = chrome.pidfile().read_text()
     pid, address = mine.split()
-    beat = chrome.beat()
     gone = 0
     while True:
         time.sleep(POLL)
-        if not chrome.pidfile().exists() or chrome.pidfile().read_text() != mine:
+        try:
+            if chrome.pidfile().read_text() != mine:
+                return
+        except FileNotFoundError:
             return
         gone = 0 if alive(int(pid)) else gone + 1
         now = time.time()
-        pidfile_age = now - chrome.pidfile().stat().st_mtime
-        beat_age = now - beat.stat().st_mtime if beat.exists() else None
+        if (pidfile_age := age(chrome.pidfile(), now)) is None:
+            return
+        beat_age = age(chrome.beat(), now)
         quiet = pidfile_age - chrome.START_SECONDS if beat_age is None else beat_age
         closed = gone > 1
         if closed or quiet > idle:
@@ -67,7 +79,7 @@ def watch(idle):
     chrome.note(reason(pid, closed, gone, pidfile_age, beat_age, idle))
     chrome.quit_chrome()
     shutil.rmtree(chrome.folder(vm.MACHINE), ignore_errors=True)
-    beat.unlink(missing_ok=True)
+    chrome.beat().unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

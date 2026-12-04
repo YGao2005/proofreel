@@ -185,10 +185,12 @@ def end_helpers():
 
 def quit_chrome():
     """End the run's Chrome. It is asked to close itself first, so it writes its cookies and storage through its
-    helpers; then SIGTERM, then SIGKILL for one that hangs. Last, its helpers."""
-    if not pidfile().exists():
+    helpers; then SIGTERM, then SIGKILL for one that hangs. Last, its helpers. The idle watchdog ends the same Chrome, so
+    the pid file may go while this runs: the one that is second finds nothing left to do, and that is no error."""
+    try:
+        pid, address = pidfile().read_text().split()
+    except FileNotFoundError:
         return
-    pid, address = pidfile().read_text().split()
     pid = int(pid)
     if alive(pid) and mine(pid):
         for step, seconds in ((lambda: close_browser(address), 10), (lambda: os.kill(pid, signal.SIGTERM), 5),
@@ -200,7 +202,7 @@ def quit_chrome():
             if not alive(pid):
                 break
     end_helpers()
-    pidfile().unlink()
+    pidfile().unlink(missing_ok=True)
     beat().unlink(missing_ok=True)
 
 
