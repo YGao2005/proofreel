@@ -7,7 +7,7 @@ from PIL import Image
 
 from proofreel import render
 from proofreel.demo import demo
-from proofreel.motion import FAST, Camera, Pointer, fit, spans, timeline
+from proofreel.motion import FAST, FPS, HOLD, Camera, Pointer, fit, spans, timeline
 
 
 def test_timeline_ramps_and_slows_for_actions():
@@ -21,10 +21,12 @@ def test_timeline_ramps_and_slows_for_actions():
 
 def test_a_long_stall_plays_fast_but_actions_stay_real_time():
     events = [{"t": 5.0, "kind": "click"}, {"t": 905.0, "kind": "click"}]
-    plan = fit(spans([], events), 910, target=30)
-    assert len(plan) / 30 < 45
-    near_click = [speed for now, speed in plan if 904.5 <= now <= 905.5]
+    plan = fit(spans([], events), 910, target=30, holds=[e["t"] for e in events])
+    assert len(plan) / FPS < 45
+    near_click = [speed for now, speed in plan if 904.5 <= now <= 905.5 and speed]
     assert near_click and max(near_click) < 3
+    held = [now for now, speed in plan if speed == 0]
+    assert len(held) == 2 * round(HOLD * FPS) and abs(held[-1] - 905.0) < 1 / FPS
 
 
 def test_camera_view_stays_on_the_screen():
@@ -110,7 +112,7 @@ def test_a_click_ring_shows_at_the_press_and_ends_before_the_next_action():
 
 
 def test_a_click_holds_the_screen_from_before_its_press_while_its_ring_plays():
-    from proofreel.motion import FPS, HOLD, Clock, timeline
+    from proofreel.motion import Clock
     from proofreel.render import Scene
     plan = timeline(([(0.0, 3.0)], [], []), 3.0, holds=[1.0])
     held = [n for n, (now, speed) in enumerate(plan) if speed == 0]

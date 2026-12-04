@@ -1,0 +1,1 @@
+- **Fix:** a long stall no longer makes a long video. A 19-minute run with a 10-minute wait on a prompt rendered to 190 s, because idle time played at 8x at most. When the video is over its target, idle time now plays faster (up to 96x) until it fits, so such a run is about 80 s. Actions and checks still play at their own speed.

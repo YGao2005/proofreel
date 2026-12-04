@@ -7,7 +7,8 @@
   zooms out when the work moves on. Each step is a caption, and each action and check is a chip. Time with no
   change on the screen plays at up to 8x, with a smooth ramp in and out.
 - **The video fits about 30 s.** Busy time plays at up to 2.5x when the session is long, a wait for the screen plays
-  at 3x, and a badge shows the speed whenever it is above 1x.
+  at 3x, and a badge shows the speed whenever it is above 1x. If the video is still over its target, time with no
+  change plays faster than 8x (up to 96x), so a long stall costs seconds of video. Actions and checks keep their speed.
 
 ## Screens it can record
 
@@ -44,8 +45,8 @@ newer proofreel is refused. A session in `~/.proofreel/sessions` is deleted 7 da
   [vm-states](vm-states.md#the-browser-runner)) has no VNC: the recorder takes the Chrome screencast, which sends a
   frame only when the page changes, so the renderer already handles it like a still VNC screen.
 - **Time** (`motion.timeline`): the renderer finds the moments when the screen changes (a 96x64 difference) or an
-  action occurs. These moments play at 1x, and the time between them plays at up to 8x. The speed ramps, so the
-  video has no cuts.
+  action occurs. These moments play at 1x, and the time between them plays at up to 8x (up to 96x when the video
+  would run past its target). The speed ramps, so the video has no cuts.
 - **Camera** (`motion.Camera`): actions that are near in time and space form a group. In a group, the camera zooms
   in once and pans from action to action. A critically damped spring moves the camera, so it never jumps or
   overshoots.
