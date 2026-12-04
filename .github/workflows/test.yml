@@ -10,6 +10,7 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
       - run: pip install -e '.[network]' pytest playwright
+      - run: python tools/changelog.py check
       # The Chrome start that fails (#103, #116) is the first one of its job: test_idle.py is the first test file that
       # starts one, and `search` the first flow. This starts Chrome twice before the tests and logs how long each start took.
       - name: Start Chrome twice, and time both
