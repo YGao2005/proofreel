@@ -33,9 +33,9 @@ Files in `src/proofreel/`. Grep by job before you add a helper.
 | Finding and running conditions and probes | `plugins.py` |
 
 ## Bar
-Proofreel is a CLI that records long runs, on a Mac (VMs, headless Chrome) and in CI (about 2 minutes for three journeys, [docs/ci.md](../docs/ci.md)). The questions of the skill, here:
-- **Disk.** A recording writes frames for as long as it runs (`--fps`, default 30), so a session grows with the length of the run (the raw frames go after the render unless `--keep-frames`). Each folder that only grows (sessions, inbox pages, VM states, leaked run VMs) needs its age rule in `cleanup.py`, and a run that ends badly must not leave one behind.
-- **Long recordings.** The video fits about 30 s however long the run was. Ask what a change costs for each frame, and for a run of an hour.
+Proofreel is a CLI that records long runs, on a Mac (VMs, headless Chrome) and in CI ([docs/ci.md](../docs/ci.md)). The questions of the skill, here:
+- **Disk.** A recording writes frames at the `--fps` rate for as long as it runs, so a session grows with the length of the run (the raw frames go after the render unless `--keep-frames`). Each folder that only grows (sessions, inbox pages, VM states, leaked run VMs) needs its age rule in `cleanup.py`, and a run that ends badly must not leave one behind.
+- **Long recordings.** The video stays short however long the run was ([docs/how-it-works.md](../docs/how-it-works.md#the-video)). Ask what a change costs for each frame, and for a run of an hour.
 - **Flaky hosts.** A VM boots slowly, a VNC server sends nothing while the screen is still, Chrome dies, a killed proofreel leaves a Chrome or a VM, two agents record at once. Wait for a condition with a limit; a sleep that hides a race is a workaround.
 - **A failed read becoming a pass.** An empty OCR read, a screen that did not answer, a missing frame, and a journey with no checks are never `works`. A change that touches a verdict, a check, or `redact.py` needs a test for the failed read.
 - **Deleting a person's files.** `cleanup.py` and `vm drop` remove files under `~/.proofreel`. Test them on a temporary home only.

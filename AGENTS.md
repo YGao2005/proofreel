@@ -18,9 +18,10 @@ Never edit `CHANGELOG.md` in a pull request. Add `changes/<branch>.md` with one 
 
 ## Worktrees
 
-The main checkout can be the maintainer's live editable install, so a branch switch there changes the proofreel that runs. Do not switch, rebase, or edit in it. Work in a worktree off `origin/main`:
+The main checkout can be the maintainer's live editable install, so a branch switch there changes the proofreel that runs. Do not switch, rebase, or edit in it. Work in a worktree off a fresh `origin/main`: fetch first, because `origin/main` is only as new as your last fetch.
 
 ```bash
+git fetch origin
 git worktree add ../proofreel-wt/<branch> -b <branch> origin/main
 ```
 

@@ -95,6 +95,77 @@ def test_a_fragment_that_is_not_a_list_of_bullets_stops_the_release(tmp_path, te
     assert left(root) == ["README.md", "bad.md", "good.md"]
 
 
+@pytest.mark.parametrize("stray", ["fix/branch.md", "c.txt", "d.MD", "e", "dir.md/f.md"])
+def test_an_entry_of_changes_that_is_not_a_flat_md_file_stops_release_and_check(tmp_path, stray):
+    root = repo(tmp_path, ok="- **Fix:** ok.\n")
+    path = root / "changes" / stray
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("- **Fix:** lost.\n")
+    top = stray.split("/")[0]
+    for command in (["release", "1.7.0"], ["check"]):
+        with pytest.raises(SystemExit, match=f"changes/{top} is not a fragment"):
+            changelog.main(command, root)
+    assert (root / "CHANGELOG.md").read_text() == OLD
+    assert left(root) == sorted(["README.md", "ok.md", top])
+
+
+def test_a_hidden_file_in_changes_is_not_a_fragment(tmp_path):
+    root = repo(tmp_path, ok="- **Fix:** ok.\n")
+    (root / "changes" / ".DS_Store").write_bytes(b"\x00\x01")
+    changelog.release(root, "1.7.0")
+    assert "- **Fix:** ok." in (root / "CHANGELOG.md").read_text()
+    assert left(root) == [".DS_Store", "README.md"]
+
+
+def test_release_without_a_changes_folder_folds_the_unreleased_section(tmp_path):
+    (tmp_path / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\n- **Fix:** x.\n")
+    changelog.release(tmp_path, "1.7.0")
+    assert (tmp_path / "CHANGELOG.md").read_text() == "# Changelog\n\n## 1.7.0\n\n- **Fix:** x.\n"
+
+
+@pytest.mark.parametrize("text", [
+    "- **Fix:** a.\n\nSee PR 12 for details.\n",
+    "- **Fix:** a.\nSee PR 12 for details.\n",
+    "- **Fix:** a long\n#143 wraps here.\n",
+    "- **Fix:** a.\n\n  A second paragraph of the bullet.\n",
+    "- **Fix:** a.\n-b\n",
+])
+def test_a_fragment_with_a_line_that_is_not_a_bullet_or_its_continuation_stops_the_release(tmp_path, text):
+    root = repo(tmp_path, bad=text)
+    with pytest.raises(SystemExit, match="changes/bad.md") as stop:
+        changelog.release(root, "1.7.0")
+    assert "heading" not in str(stop.value)
+    assert (root / "CHANGELOG.md").read_text() == OLD
+    assert left(root) == ["README.md", "bad.md"]
+
+
+def test_a_fragment_may_have_blank_lines_between_bullets_and_indented_lines_that_start_with_a_hash(tmp_path):
+    root = repo(tmp_path, a="- **Fix:** a long\n  #143 wraps here.\n\n- **New:** b.\n")
+    changelog.release(root, "1.7.0")
+    assert "- **Fix:** a long\n  #143 wraps here.\n\n- **New:** b.\n" in (root / "CHANGELOG.md").read_text()
+
+
+UNRELEASED_ONLY = "# Changelog\n\n## Unreleased\n\n- **Fix:** x.\n"
+
+
+@pytest.mark.parametrize("log, names, said", [
+    (OLD, ["a"], "1 fragment(s) folded into CHANGELOG.md"),
+    (UNRELEASED_ONLY, ["a", "b"], "2 fragment(s) and the Unreleased section folded into CHANGELOG.md"),
+    (UNRELEASED_ONLY, [], "the Unreleased section folded into CHANGELOG.md"),
+], ids=["fragments only", "fragments and unreleased", "unreleased only"])
+def test_release_says_what_it_folded(tmp_path, capsys, log, names, said):
+    root = repo(tmp_path, log, **{name: f"- **Fix:** {name}.\n" for name in names})
+    assert changelog.main(["release", "1.7.0"], root) == 0
+    assert capsys.readouterr().out.startswith(f"1.7.0: {said}.")
+
+
+def test_release_with_the_unreleased_heading_on_the_last_line(tmp_path):
+    root = repo(tmp_path, "# Changelog\n\n## Unreleased", a="- **Fix:** a.\n")
+    changelog.release(root, "1.7.0")
+    assert (root / "CHANGELOG.md").read_text() == "# Changelog\n\n## 1.7.0\n\n- **Fix:** a.\n"
+    assert left(root) == ["README.md"]
+
+
 def test_a_bullet_may_wrap_onto_indented_lines(tmp_path):
     root = repo(tmp_path, a="- **Fix:** a long\n  line that wraps.\n")
     changelog.release(root, "1.7.0")
