@@ -23,7 +23,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from . import HOME, Problem, guest
+from . import HOME, Problem, guest, last_line
 
 def guest_steps(*steps):
     return lambda info: {guest.GUESTS[system].script(step) for system in info["os"] if guest.GUESTS[system].shell
@@ -188,7 +188,7 @@ def undo(run):
     results = []
     for entry in reversed(record.get("pending", [])):
         code, output = script(run, entry["kind"], entry["name"], entry["script"], entry["values"], timeout=90)
-        results.append((entry, code == 0, output.splitlines()[-1] if output else f"{entry['script']} exit {code}"))
+        results.append((entry, code == 0, last_line(output, f"{entry['script']} exit {code}")))
     CURRENT.write_text(json.dumps({**record, "pending": []}))
     return results
 
