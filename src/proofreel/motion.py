@@ -11,6 +11,7 @@ from .session import CAMERA, POINTER, VERDICT
 
 FPS = 30
 FAST = 8
+MOST = 96
 ZOOM = 1.25
 LEAD, HOLD, BRIDGE = 1.0, 1.6, 1.6
 FAR = 0.45
@@ -47,13 +48,37 @@ def _any(spans_, a, b):
     return any(spans_[j][1] >= a for j in range(max(0, i - 8), i))
 
 
+def _least(low, high, fits):
+    """The least x from low to high (within 2%) for which fits(x); high when none does."""
+    while high / low > 1.02:
+        mid = math.sqrt(low * high)
+        low, high = (low, mid) if fits(mid) else (mid, high)
+    return high
+
+
 def fit(spans_, end, target=None, fps=FPS, holds=()):
-    """The plan of `timeline`, with busy time played up to 2.5x faster when that brings the video near `target` s."""
-    plan = timeline(spans_, end, fps=fps, holds=holds)
-    if target and len(plan) / fps > target:
-        base = min(2.5, len(plan) / fps / target)
-        plan = timeline(spans_, end, fps=fps, base=base, holds=holds)
-    return plan
+    """The plan of `timeline`. Past `target` s, busy time plays up to 2.5x faster. If the video is still over, time
+    with no change plays at the least speed between FAST and MOST that fits, so a long stall costs seconds of video.
+    If even MOST does not fit, busy time plays only as fast as it must (2.5x at most), and the video is as short as the
+    run allows."""
+    def plan(base=1.0, fast=FAST):
+        return timeline(spans_, end, fps=fps, fast=fast, base=base, holds=holds)
+
+    def fits(frames):
+        return len(frames) / fps <= target
+
+    frames = plan()
+    if not target or fits(frames):
+        return frames
+    base = min(2.5, len(frames) / fps / target)
+    frames = plan(base)
+    if fits(frames):
+        return frames
+    fast = _least(FAST, MOST, lambda x: fits(plan(base, x)))
+    frames = plan(base, fast)
+    if not fits(frames):
+        frames = plan(_least(base, 2.5, lambda x: fits(plan(x, MOST))), MOST)
+    return frames
 
 
 def timeline(spans_, end, fps=FPS, fast=FAST, base=1.0, holds=()):
