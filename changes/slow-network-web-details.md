@@ -1,0 +1,2 @@
+- **Fix:** A `slow-network` run on the web no longer lists jitter and loss in the run's header, and a run on macOS no longer lists jitter. DevTools shapes latency and rate only, and dummynet has no jitter, so the header now names only what the run applies; a run in a Linux VM still lists all its values.
+- **Fix:** A flow line or `start --condition` that gives a value the system leaves out, such as `slow-network:loss=20%` on the web, is now refused with a message. Before, it was accepted and did nothing.
