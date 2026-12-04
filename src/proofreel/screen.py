@@ -213,7 +213,7 @@ def _vision(png):
     is a Problem, which a wait counts as not seen yet."""
     try:
         out, why = _ran([str(swift_tool("ocr.swift")), str(png)])
-    except Problem as error:  # WHY: swift_tool raises when ocr.swift does not compile.
+    except (Problem, OSError) as error:  # WHY: swift_tool raises when ocr.swift does not compile, or its folder cannot be written.
         out, why = "", str(error)[:200]
     if not why:
         try:

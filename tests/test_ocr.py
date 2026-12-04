@@ -257,14 +257,17 @@ def test_a_vision_helper_that_cannot_start_is_a_failed_read(readers, pane, tesse
 
 
 @pytest.mark.parametrize("tesseract", [None, [[SAVED]]])
-def test_a_vision_helper_that_does_not_compile_is_a_failed_read(readers, pane, monkeypatch, tesseract):
+@pytest.mark.parametrize("error, says", [(Problem("ocr.swift did not compile: error: cannot find 'x' in scope"), "did not compile"),
+                                         (OSError(28, "No space left on device"), "No space left on device")])
+def test_a_vision_helper_that_cannot_be_built_is_a_failed_read(readers, pane, monkeypatch, tesseract, error, says):
+    """Not a traceback: swiftc fails (Problem), or the folder of the binary cannot be written (OSError)."""
     readers([[]], tesseract=tesseract)
 
     def broken(source):
-        raise Problem(f"{source} did not compile: error: cannot find 'x' in scope")
+        raise error
     monkeypatch.setattr(screen, "swift_tool", broken)
     if tesseract is None:
-        with pytest.raises(Problem, match="Text recognition failed: Apple Vision failed .*did not compile"):
+        with pytest.raises(Problem, match=f"Text recognition failed: Apple Vision failed .*{says}"):
             screen.screen_text(pane)
     else:
         assert screen.find(pane, "Saved")
