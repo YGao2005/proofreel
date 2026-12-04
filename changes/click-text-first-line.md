@@ -1,0 +1,2 @@
+- **Fix:** `click-text` clicked between two lines when the text it looked for wrapped onto a second line. It now clicks on the first line, and `find` prints that point. `--in` looks at the first line too.
+- **Fix:** a phrase on one line, next to another line, showed twice in `find`, so `click-text "Import" --nth 2` clicked the same place again. It shows once. A phrase that wraps over a line break still counts when the same words also stand alone on the second line.

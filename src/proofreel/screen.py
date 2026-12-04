@@ -238,12 +238,13 @@ def screen_text(screen):
 
 
 def wrapped(lines):
-    """The lines, plus each line joined with the line under it, so a phrase that wraps can be found."""
+    """The lines, plus each line joined with the line under it, so a phrase that wraps can be found. A joined line
+    has the box of its first line, and its "parts" are the two lines."""
     joined = []
     for line, below in zip(lines, lines[1:]):
         if 0 < below["y"] - line["y"] < 2 * line["h"] and abs(below["x"] - line["x"]) < 3 * line["h"]:
             joined.append({**line, "text": f"{line['text']} {below['text']}",
-                           "words": line.get("words", []) + below.get("words", [])})
+                           "words": line.get("words", []) + below.get("words", []), "parts": (line, below)})
     return lines + joined
 
 
@@ -262,17 +263,28 @@ def inside(point, box):
 
 def matches(lines, text, box=None):
     """Lines that are the text, then lines that contain it, cut to the words that hold it. Case and look-alike
-    letters are ignored. A phrase may wrap onto a second line. box (x, y, w, h) keeps the matches in it."""
+    letters are ignored. A phrase may wrap onto a second line: its match is on the first line. A line joined with the
+    one under it (see wrapped) matches only a phrase that runs over the break between the two lines, and a phrase
+    inside one line is the match of that line. box (x, y, w, h) keeps the matches in it."""
     lines = wrapped(lines)
     want = fold(text)
     exact = [line for line in lines if fold(line["text"]) == want]
-    found = exact + [narrowed(line, want) for line in lines if want in fold(line["text"]) and line not in exact]
+    found = exact + [narrowed(line, want) for line in lines if want in fold(line["text"]) and line not in exact
+                     and ("parts" not in line or wraps(line, want))]
     return [match for match in found if box is None or inside(center(match), box)]
+
+
+def wraps(joined, want):
+    """True when the first place the text is in a joined line (see wrapped) runs over the break between its lines."""
+    first, below = (fold(part["text"]) for part in joined["parts"])
+    start = f"{first} {below}".find(want)
+    return 0 <= start < len(first) < start + len(want)
 
 
 def narrowed(line, want):
     """The line cut to the words that hold the text, so a click on "Try again" in "Wrong password. Try again"
-    lands on the button. A line with no word boxes stays whole."""
+    lands on the button. A phrase that wraps keeps its words as text, and its box is the words on its first line, so a
+    click lands on text and not between the lines. A line with no word boxes stays whole."""
     words, starts, at = line.get("words") or [], [], 0
     for word in words:
         starts.append(at)
@@ -281,9 +293,11 @@ def narrowed(line, want):
     hit = [w for w, s in zip(words, starts) if start >= 0 and s < start + len(want) and s + len(fold(w["text"])) > start]
     if not hit:
         return line
-    x, y = min(w["x"] for w in hit), min(w["y"] for w in hit)
+    first = line["parts"][0].get("words", []) if "parts" in line else hit
+    cut = [w for w in hit if w in first] or hit
+    x, y = min(w["x"] for w in cut), min(w["y"] for w in cut)
     return {**line, "text": " ".join(w["text"] for w in hit), "x": x, "y": y,
-            "w": max(w["x"] + w["w"] for w in hit) - x, "h": max(w["y"] + w["h"] for w in hit) - y}
+            "w": max(w["x"] + w["w"] for w in cut) - x, "h": max(w["y"] + w["h"] for w in cut) - y}
 
 
 def find(screen, text, within=None):
