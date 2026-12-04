@@ -15,6 +15,15 @@ jobs:
           start: python examples/acme-notes/server.py &
           url: http://127.0.0.1:8791
           title: Acme Notes
+      # Chrome sometimes does not start on a runner (#103). Its log says why. The action sets PROOFREEL_HOME
+      # to runner.temp/proofreel-home (action.yml), and Chrome keeps its log in chrome/ of that home.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: chrome-logs
+          path: ${{ runner.temp }}/proofreel-home/chrome/*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   publish:
     needs: run
