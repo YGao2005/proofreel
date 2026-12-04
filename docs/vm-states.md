@@ -111,10 +111,13 @@ appearance setting of the host. `slow-network` on the web has the profile's roun
 To run every flow once for each condition, and publish each run as its own journey, labelled with the condition:
 
 ```bash
-proofreel suite flows/ --each-condition plain,phone,dark,slow-network --out review
+proofreel suite flows/ --each-condition plain --each-condition phone --each-condition dark --each-condition slow-network --out review
 ```
 
-`plain` is a run with no condition. A page that has no `<meta name="viewport">` lays out at 980 px in the `phone` run, as it does on a phone.
+Repeat `--each-condition` for each condition: a comma does not separate them. `plain` is a run with no condition. A
+condition takes values as `start --condition` does, such as `--each-condition slow-network:latency=500ms,rate=1mbit`.
+
+A page that has no `<meta name="viewport">` lays out at 980 px in the `phone` run, as it does on a phone.
 
 The headset is a small Core Audio driver (`headset.c`, an AudioServerPlugIn), built on the host with clang. It
 reports Bluetooth transport. When input starts, it asks Core Audio for a configuration change to the call rate, as a

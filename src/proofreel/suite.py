@@ -6,14 +6,15 @@ the flow left open, and stops the run VM, which deletes the clone. A journey tha
 Each journey goes to one review folder, so one page lists them all, with the checks and the verdict of each.
 With repeat, each flow runs that many times, each time from a new clone. A journey whose verdict or any check result
 differs between the runs is flaky, and a flaky journey is not a pass. With each_condition, each flow also runs for
-each condition named (and `plain` for none): a journey of the flow with that condition, shown as its own journey.
+each condition given (and `plain` for none): a journey of the flow with that condition, shown as its own journey.
 """
 
 import json
+import re
 import time
 from pathlib import Path
 
-from . import Problem, conditions, page, recording
+from . import Problem, conditions, page, plugins, recording
 from . import vm as vms
 
 MARK = {"works": "PASS", "problem": "FAIL", "shown": "SHOWN"}
@@ -75,8 +76,9 @@ def result(session, error, run_id):
 
 def run(targets, load, play, execute, state=None, out=None, title=None, repeat=1, each_condition=()):
     """Run every flow repeat times and publish each run to out. load(path) reads a flow, play(steps, execute) runs
-    it, and execute(words) runs one line. each_condition lists condition names, or plain for none. Returns (what page.add returns, with the new files of every run of this
-    suite run, and a (mark, name, error) row for each journey)."""
+    it, and execute(words) runs one line. each_condition lists conditions (NAME, or NAME:KEY=VALUE,... with values),
+    or plain for none. Returns (what page.add returns, with the new files of every run of this suite run, and a
+    (mark, name, error) row for each journey)."""
     if repeat < 1:
         raise Problem("--repeat takes a number from 1.")
     paths = flow_files(targets)
@@ -88,7 +90,11 @@ def run(targets, load, play, execute, state=None, out=None, title=None, repeat=1
         system = vms.state_info(steps.state)["os"]
         for condition in each_condition:
             if condition != "plain":
-                conditions.record(condition, {}, system, recording=True)
+                name, given = plugins.spec(condition)
+                if "," in name:
+                    raise Problem("--each-condition takes one condition: repeat the flag for more, such as "
+                                  "--each-condition plain --each-condition phone.")
+                conditions.record(name, given, system, recording=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     title = title or (Path(targets[0]).resolve().name if len(targets) == 1 and Path(targets[0]).is_dir() else "Suite")
     out = Path(out) if out else recording.SESSIONS / f"suite-{stamp}"
@@ -120,7 +126,8 @@ def run(targets, load, play, execute, state=None, out=None, title=None, repeat=1
                         fields["title"] = json.loads((Path(session) / "run.json").read_text())["title"] + label
                     results = page.publish(session, out, **fields)
                 else:
-                    run_id = f"{name.replace(' ', '')}-{stamp}" + (f"-{attempt}" if repeat > 1 else "")
+                    slug = re.sub(r"[^\w.-]+", "-", name).strip("-")
+                    run_id = f"{slug}-{stamp}" + (f"-{attempt}" if repeat > 1 else "")
                     results = page.add(out, page.stub(run_id, Path(flow.name).stem + label,
                                                       error or "The flow made no recording: add start and stop.", **fields))
                 new += results[3]
