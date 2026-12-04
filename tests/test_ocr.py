@@ -88,6 +88,12 @@ def readers(monkeypatch):
     return install
 
 
+@pytest.fixture(autouse=True)
+def no_recording(tmp_path, monkeypatch):
+    """No test here reaches the pointer in ~/.proofreel: a read that fails looks for a recording to note it in."""
+    monkeypatch.setattr(recording, "POINTER", tmp_path / "no-session.json")
+
+
 @pytest.fixture
 def pane():
     """A screen that can capture and nothing else, so its text is read by text recognition."""
@@ -167,7 +173,8 @@ def test_vision_that_prints_nothing_is_a_failed_read(readers, pane):
         screen.screen_text(pane)
 
 
-def test_the_reads_with_no_recording_are_not_noted(readers, pane, tmp_path, monkeypatch):
-    monkeypatch.setattr(recording, "POINTER", tmp_path / "none.json")
+def test_with_no_recording_a_fallback_read_is_noted_nowhere(readers, pane, monkeypatch):
+    logged = []
+    monkeypatch.setattr(recording, "log", lambda *words, **fields: logged.append(words))
     readers([CRASH], tesseract=[[SAVED]])
-    assert screen.find(pane, "Saved")
+    assert screen.find(pane, "Saved") and logged == []
