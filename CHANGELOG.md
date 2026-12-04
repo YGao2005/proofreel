@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fix:** a plan page stayed on "Laying out the states…" when a side state had no `anchor` and its parent held the whole flow: the layout threw "No column for …". Such a state now hangs under the main step it comes from (the nearest main state or decision before it), as the design rules say. If the layout fails for another reason, the page says why instead of waiting.
+
 ## 1.6.1
 
 - **Fix:** after an upgrade, the inbox server that still ran the old version kept serving it: on a 1.5.0 server, every plan pick read "Not saved". `inbox add` now restarts a server of another version.
