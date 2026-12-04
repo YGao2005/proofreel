@@ -69,7 +69,7 @@ def test_a_value_the_plugin_does_not_have_stops_the_run_instead_of_being_dropped
             route()
 
 
-def test_vm_build_gives_every_condition_the_same_set_values_and_each_takes_its_own(monkeypatch):
+def test_vm_build_gives_every_condition_the_same_set_values_and_each_takes_its_own(home, monkeypatch):
     seen = []
     monkeypatch.setattr(cli.vms, "state_info", lambda name: {"os": "macos"})
     monkeypatch.setattr(cli.vms, "up", lambda *args, **kwargs: "run")
