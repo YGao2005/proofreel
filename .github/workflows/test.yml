@@ -10,8 +10,20 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
       - run: pip install -e '.[network]' pytest playwright
-      - run: pytest -q
+      # WHY: --basetemp puts every test's proofreel home (and so every Chrome log) under one known folder.
+      - run: pytest -q --basetemp="$RUNNER_TEMP/pytest"
         env:
           PROOFREEL_CHROME_FLAGS: --no-sandbox
+      # Chrome sometimes does not start on a runner (#103). Its log (chrome/<run>.vm.log) says why.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: chrome-logs
+          # pytest links <name>current to the newest folder of a name: without the second line each log is kept twice.
+          path: |
+            ${{ runner.temp }}/pytest/**/chrome*/*.log
+            !${{ runner.temp }}/pytest/*current/**
+          if-no-files-found: ignore
+          retention-days: 7
       - run: node --check src/proofreel/page.js && node --check src/proofreel/machine.js && node --check src/proofreel/tracks.js && node --check src/proofreel/verdict.js && node --check src/proofreel/comment.js && node --check src/proofreel/inbox.js
       - run: node --test tests/js/*.test.js
