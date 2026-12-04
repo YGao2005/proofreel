@@ -184,21 +184,50 @@ def test_stop_removes_a_recording_condition_and_the_page_says_its_values(home, m
     assert page.condition({"name": "run-from-dmg", "values": {"DMG": "/Users/me/x.dmg"}}) == "run-from-dmg"
 
 
-def test_a_web_run_names_only_the_values_devtools_applies_and_a_vm_run_names_all(tmp_path):
+def test_a_run_names_only_the_values_its_system_applies_and_a_linux_run_names_all(tmp_path):
     def meta(system):
         record = conditions.record("slow-network", {}, system, recording=True)
         return page.run_data(tmp_path, {"os": system, "conditions": [record]}, [], 1, 1, motion.Clock([[0.0, 0.0]]), None)["meta"], record
 
+    assert INFO["unapplied"] == {"web": ["jitter", "loss"], "macos": ["jitter"]}
     assert meta("web")[0] == ["conditions slow-network (profile=3g latency=300ms rate=1mbit)"]
+    assert meta("macos")[0] == ["conditions slow-network (profile=3g latency=300ms loss=1% rate=1mbit)"]
     assert meta("linux")[0] == ["conditions slow-network (profile=3g latency=300ms jitter=50ms loss=1% rate=1mbit)"]
     assert meta("web")[1]["values"] == meta("linux")[1]["values"] and "unapplied" not in meta("linux")[1]
 
 
-def test_the_values_a_web_run_leaves_out_do_not_change_what_devtools_applies():
-    values = plugins.resolve(INFO, {})
-    assert INFO["unapplied"] == {"web": ["jitter", "loss"]}
-    for name in INFO["unapplied"]["web"]:
-        assert emulation.slow_network({**values, name: "changed"}) == emulation.slow_network(values)
+# A value of each, other than the default profile's, so that a changed value can be told from the same one.
+CHANGED = {"latency": "900ms", "jitter": "90ms", "loss": "7%", "rate": "3mbit"}
+
+
+def applied_by(where, system, **given):
+    """What a system applies for the given values: DevTools' change on the web, the shaping commands in a guest (each
+    in a folder of its own, since the macOS apply starts with a remove of what an earlier one left)."""
+    if system == "web":
+        return emulation.slow_network(plugins.resolve(INFO, given))
+    return run_step(where, "apply", system={"macos": "Darwin", "linux": "Linux"}[system], **given)[2]
+
+
+@pytest.mark.parametrize("system", ["web", "macos", "linux"])
+def test_a_system_leaves_out_exactly_the_values_that_do_not_change_what_it_applies(tmp_path, system):
+    assert set(CHANGED) == set(INFO["values"]) - {"profile"}, "give each new value of the manifest one entry in CHANGED"
+    base = applied_by(tmp_path / "base", system)
+    for name, changed in CHANGED.items():
+        assert (applied_by(tmp_path / name, system, **{name: changed}) == base) == (name in INFO["unapplied"].get(system, [])), name
+
+
+@pytest.mark.parametrize("system, given, problem", [
+    ("web", "loss=20%", "slow-network on web does not apply loss. Leave it out"),
+    ("web", "profile=none,jitter=5ms,loss=1%", "does not apply jitter, loss. Leave them out"),
+    ("macos", "jitter=10ms", "slow-network on macos does not apply jitter")])
+def test_a_value_that_a_system_leaves_out_is_refused_when_it_is_given(system, given, problem):
+    with pytest.raises(Problem, match=problem):
+        conditions.record(*plugins.spec(f"slow-network:{given}"), system, recording=True)
+    with pytest.raises(Problem, match=problem):
+        conditions.split([f"slow-network:{given}"], system)
+    # The same value is applied on a system that does not leave it out, and a profile's own value is not given.
+    assert conditions.record(*plugins.spec(f"slow-network:{given}"), "linux", recording=True)["values"]
+    assert conditions.record("slow-network", {"profile": "3g"}, system, recording=True)["values"]["loss"] == "1%"
 
 
 @pytest.mark.parametrize("unapplied, problem", [('web = ["speed"]', "unapplied.web names speed"),

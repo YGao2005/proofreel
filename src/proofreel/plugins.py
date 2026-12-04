@@ -9,10 +9,10 @@ A name is found in this order, and the first match wins:
 Every manifest has name (the folder's name), version, os (the guest systems it works on), fidelity (what it does not
 reproduce), and [values] (name = default; "" means the value is required). [profiles] names sets of values: the value
 `profile` picks one, and a value that is given replaces the profile's. [unapplied] names, for a system that cannot apply
-some of the values, the ones it leaves out: a run on that system does not show them as applied. Each kind adds its own fields and says which
-scripts it needs. A step that runs in the guest is <step>.sh on macOS and Linux, and <step>.ps1 on Windows
-(guest.py decides). host.sh, if it is there, runs on the host first, in a copy of the folder ($OUT), and that copy
-goes to the guest.
+some of the values, the ones it leaves out: a run on that system does not show them as applied, and refuses them when
+they are given. Each kind adds its own fields and says which scripts it needs. A step that runs in the guest is
+<step>.sh on macOS and Linux, and <step>.ps1 on Windows (guest.py decides). host.sh, if it is there, runs on the host
+first, in a copy of the folder ($OUT), and that copy goes to the guest.
 """
 
 import json
@@ -112,9 +112,12 @@ def spec(item):
     return name, dict(pair.split("=", 1) for pair in pairs.split(",") if pair)
 
 
-def resolve(info, given):
+def resolve(info, given, system=""):
     """The plugin's values: the given ones, else the picked profile's, else the defaults. A value with no default must
-    be given."""
+    be given. A value that `system` leaves out (manifest [unapplied]) must not be given: it would do nothing."""
+    if left := [name for name in info["unapplied"].get(system, []) if name in given]:
+        raise Problem(f"{info['name']} on {system} does not apply {', '.join(left)}. "
+                      f"Leave {'it' if len(left) == 1 else 'them'} out of the values.")
     picked = {}
     if info["profiles"]:
         name = given.get("profile", info["values"]["profile"])

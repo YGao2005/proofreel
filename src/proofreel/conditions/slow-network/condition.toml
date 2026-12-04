@@ -9,6 +9,7 @@ fidelity = "latency and jitter are round trip: each way gets half. loss is for e
 
 [unapplied]
 web = ["jitter", "loss"]
+macos = ["jitter"]
 
 [values]
 profile = "3g"
