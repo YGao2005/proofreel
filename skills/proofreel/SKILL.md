@@ -38,7 +38,7 @@ Read the screen once, write the whole flow, run it with one command, and read th
    ```
    A check must fail when the change is missing. Check the result the user sees (a list, a message), never that a command ran. Add `check metric net/* p95 --below 0.5` for speed.
 3. `proofreel suite <name>.flow --out <scratchpad>/review-<name>`. It starts a new browser, runs the flow, stops it, and publishes the page.
-4. Read what it prints. Judge the proof from this text, not from pictures: the verdict (`Works` or `Problem`), the line `Checks: N pass, M fail.`, each `Fail:` line with what the screen showed instead, and under `Screen text by step` the words that appeared and went in each step. Ask: does each step show the change the user asked for? Open `index.html` or a frame of `session.mp4` only when a check failed or this text is not clear.
+4. Read what it prints. Judge the proof from this text, not from pictures: the verdict (`Works` or `Problem`), the line `Checks: N pass, M fail.`, each `Fail:` line with what the screen showed instead, and under `Screen text by step` the words that appeared and went in each step (a step next to a read by Tesseract, after Apple Vision failed, says which list it leaves out: that read cannot show a word gone). Ask: does each step show the change the user asked for? Open `index.html` or a frame of `session.mp4` only when a check failed or this text is not clear.
 5. A failed check is a finding: report it, and never run again to get a pass. If the flow itself was wrong (a word that is not on the screen), fix the flow and run once more.
 6. Share as in step 6 below. The suite stops its browser; if it stops early, run `proofreel vm down`.
 

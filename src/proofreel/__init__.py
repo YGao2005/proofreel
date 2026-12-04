@@ -17,6 +17,12 @@ class Problem(Exception):
     """A failure that a person or agent can fix. The message says what happened and how to fix it."""
 
 
+def last_line(text, fallback=""):
+    """The last line of what a program printed, or the fallback when it printed nothing."""
+    lines = (text or "").strip().splitlines()
+    return lines[-1] if lines else fallback
+
+
 def swift_tool(source, *flags):
     """A Swift file of this package, compiled once on the host. The name holds a hash of the source and the flags,
     so a change builds it again. The build goes to a temporary file first, so parallel runs never see half a binary."""
@@ -31,6 +37,10 @@ def swift_tool(source, *flags):
     with tempfile.TemporaryDirectory(dir=binary.parent) as temp, \
             resources.as_file(resources.files(__name__).joinpath(source)) as path:
         built = Path(temp) / binary.name
-        subprocess.run(["swiftc", "-O", *flags, str(path), "-o", str(built)], check=True, capture_output=True)
+        done = subprocess.run(["swiftc", "-O", *flags, str(path), "-o", str(built)], capture_output=True, text=True)
+        if done.returncode:
+            said = next((line for line in done.stderr.splitlines() if "error:" in line),
+                        last_line(done.stderr, f"swiftc exit {done.returncode}"))
+            raise Problem(f"{source} did not compile: {said.strip()}")
         built.replace(binary)
     return binary

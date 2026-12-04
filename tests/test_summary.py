@@ -1,6 +1,7 @@
 import json
+import types
 
-from proofreel import summary
+from proofreel import screen, summary
 
 
 def session(tmp_path, events):
@@ -53,3 +54,20 @@ def test_text_says_how_many_checks_another_tool_reported(tmp_path):
                                 {"t": 2, "kind": "check", "text": "b", "ok": False, "reported": True},
                                 {"t": 3, "kind": "check", "text": "c", "ok": True}])
     assert summary.text(folder) == "Checks: 2 pass, 1 fail (2 reported by another tool).\nFail: b (reported)"
+
+
+def test_a_step_that_rests_on_a_read_by_tesseract_says_so_and_does_not_list_what_it_cannot_know(tmp_path, monkeypatch):
+    """Tesseract misses small text (#119). A line missing from its read is not gone from the screen, and a line that
+    Vision reads after it did not necessarily appear. The save says that Vision failed; each step next to it leaves
+    out the list that the read cannot give."""
+    folder = session(tmp_path, [{"t": 1, "kind": "step", "text": "Save"}, {"t": 2, "kind": "click", "text": "c"},
+                                {"t": 5, "kind": "step", "text": "Close"}, {"t": 6, "kind": "click", "text": "c"}])
+    clock = iter([0, 4, 8])
+    monkeypatch.setattr(summary, "time", types.SimpleNamespace(time=lambda: next(clock)))
+    summary.save(folder, lines("Welcome", "Error: could not save"), force=True)
+    summary.save(folder, screen.Fallback(lines("Welcome"), "SIGTRAP"), force=True)
+    summary.save(folder, lines("Welcome", "Error: could not save"), force=True)
+    by = "read with Tesseract (Apple Vision failed: SIGTRAP)"
+    assert summary.steps(folder) == [f"1. Save: (what went is not listed: {by})",
+                                     f"2. Close: (what appeared is not listed: {by})"]
+    assert [save.get("by") for save in summary.saves(folder)] == [None, by, None]

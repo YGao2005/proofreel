@@ -97,7 +97,7 @@ from pathlib import Path
 from . import HOME, Problem, __version__, ax, conditions, emulation, flow, guest, image, metrics, plugins, probes, recording, session, summary
 from .recording import log
 from . import vm as vms
-from .screen import center, connect, find, fold, inside, matches, poll, screen_text, wait_for
+from .screen import center, connect, find, fold, inside, matches, poll, read_by, screen_text, wait_for
 
 
 SHORT = """proofreel: record an app run as a review video and page. `proofreel help all` lists every command.
@@ -178,7 +178,8 @@ def check(args, screen, run):
         found = wait_for(screen, text, seconds, present=present, within=scope(args.within, screen, run))
         where = f" in {args.within}" if args.within else ""
         ok = bool(found) == present
-        return ok, f'"{text}" is {"" if present else "not "}on the screen{where}', "" if ok else shown(screen)
+        detail = "; ".join(filter(None, ["" if ok else shown(screen), read_by(found)]))
+        return ok, f'"{text}" is {"" if present else "not "}on the screen{where}', detail
     if args.kind in ("sh", "running"):
         run = run or vms.Run.current()
     if args.kind in ("cmd", "sh"):
@@ -802,9 +803,10 @@ def act(a, screen, run):
             return 1 if a.text and not lines else 0
         case "wait-text":
             started = time.time()
-            ok = bool(wait_for(screen, a.text, a.seconds, within=scope(a.within, screen, run)))
-            log("wait", f'wait for "{a.text}"', t=started, end=time.time(), ok=ok,
-                detail=f"seen after {time.time() - started:.1f} s" if ok else f"not seen in {a.seconds:.0f} s")
+            found = wait_for(screen, a.text, a.seconds, within=scope(a.within, screen, run))
+            ok = bool(found)
+            seen = f"seen after {time.time() - started:.1f} s" if ok else f"not seen in {a.seconds:.0f} s"
+            log("wait", f'wait for "{a.text}"', t=started, end=time.time(), ok=ok, detail=", ".join(filter(None, [seen, read_by(found)])))
             if not ok:
                 raise Problem(f'"{a.text}" did not show in {a.seconds:.0f} s.')
         case "click-text":

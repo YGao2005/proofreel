@@ -13,7 +13,7 @@ or the same flow line, applies it before the recorder starts, and `stop` removes
 that stopped half way, so it must work from any state, and it exits 0 only when nothing of the condition is left.
 """
 
-from .. import Problem, plugins
+from .. import Problem, last_line, plugins
 
 
 def names(conditions):
@@ -76,7 +76,7 @@ def check(run, record):
     code, output = plugins.script(run, "condition", record["name"], "check", record.get("values", {}))
     if code:
         raise Problem(f"Condition {record['name']} does not hold: {output[-800:] or f'check exit {code}'}")
-    print(f"Condition {record['name']}: {output.splitlines()[-1] if output else 'holds'}")
+    print(f"Condition {record['name']}: {last_line(output, 'holds')}")
 
 
 def begin(run, records):

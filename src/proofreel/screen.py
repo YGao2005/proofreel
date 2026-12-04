@@ -6,6 +6,7 @@ Coordinates are screen pixels of the VNC framebuffer (on a Retina macOS guest, 2
 import json
 import platform
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -15,7 +16,7 @@ from pathlib import Path
 from vncdotool import api
 from vncdotool.client import KEYMAP
 
-from . import Problem, swift_tool
+from . import Problem, last_line, swift_tool
 
 BROWSER = "cdp://"
 
@@ -177,52 +178,61 @@ class Screen(Keyboard):
         self.connect()
 
 
-def ocr_helper():
-    """The command of Apple Vision text recognition on macOS (compiled once), or None when Tesseract reads."""
-    if platform.system() == "Darwin" and shutil.which("swiftc"):
-        return [str(swift_tool("ocr.swift"))]
-    if shutil.which("tesseract"):
-        return None
-    raise Problem("Text recognition needs macOS (swiftc) or tesseract on PATH.")
+class Fallback(list):
+    """The lines Tesseract read after Apple Vision failed to read the screen (#119), and why Vision failed. Tesseract
+    misses text that Vision reads (small type most of all), so these lines can show that text is on the screen and
+    never that it is gone (see wait_for)."""
+
+    def __init__(self, lines, why):
+        super().__init__(lines)
+        self.why = why
+
+
+def read_by(found):
+    """What a check or wait row says when its verdict rests on a read by Tesseract after Vision failed, else ''."""
+    return f"read with Tesseract (Apple Vision failed: {found.why})" if isinstance(found, Fallback) else ""
 
 
 def read_text(png):
     """The text lines in a screenshot: [{text, x, y, w, h, words: [{text, x, y, w, h}]}] in pixels, top to bottom.
-    A read that fails raises Problem: no lines means the screen has no text, never that the read failed."""
-    helper = ocr_helper()
-    return sorted(_vision(helper, png) if helper else _tesseract(png), key=lambda line: (line["y"], line["x"]))
+    A read that fails raises Problem: no lines means the screen has no text, never that the read failed. Apple Vision
+    reads on macOS (compiled once), else Tesseract does; a read that Vision fails goes to Tesseract as a Fallback."""
+    if platform.system() == "Darwin" and shutil.which("swiftc"):
+        lines = _vision(png)
+    elif shutil.which("tesseract"):
+        lines = _tesseract(png)
+    else:
+        raise Problem("Text recognition needs macOS (swiftc) or tesseract on PATH.")
+    lines.sort(key=lambda line: (line["y"], line["x"]))
+    return lines
 
 
-def _vision(helper, png):
+def _vision(png):
     """The lines Apple Vision reads. Vision fails now and then on a busy host (#119: with the Neural Engine rebuilding
-    its model cache, every read failed for minutes). Such a read goes to Tesseract when it is installed, else it is a
-    Problem, which a wait counts as not seen yet. Either way the run record says that Vision failed, once."""
-    done = subprocess.run([*helper, str(png)], capture_output=True, text=True)
+    its model cache, every read failed for minutes). A read it fails goes to Tesseract when that is installed, else it
+    is a Problem, which a wait counts as not seen yet."""
     try:
-        if done.returncode == 0:
-            return json.loads(done.stdout)
-        why = _last(done.stderr, f"exit {done.returncode}")
-    except json.JSONDecodeError:
-        why = "it printed no lines"
-    from . import recording  # WHY: recording imports this module.
-    installed = shutil.which("tesseract")
-    recording.note_once(f"Apple Vision failed to read the screen ({why}), " + (
-        "so it is read with Tesseract, whose lines can differ from Vision's." if installed else
-        "and tesseract is not installed to read it instead."))
-    if not installed:
-        raise Problem(f"Text recognition failed: {why}")
-    return _tesseract(png)
+        out, why = _ran([str(swift_tool("ocr.swift")), str(png)])
+    except (Problem, OSError) as error:  # WHY: swift_tool raises when ocr.swift does not compile, or its folder cannot be written.
+        out, why = "", str(error)[:200]
+    if not why:
+        try:
+            return json.loads(out)
+        except json.JSONDecodeError:
+            why = "it printed no lines"
+    tried = f"Apple Vision failed ({why})"
+    if not shutil.which("tesseract"):
+        raise _failed(tried, "tesseract is not installed to read the screen instead")
+    return Fallback(_tesseract(png, tried), why)
 
 
-def _last(text, fallback):
-    return ((text or "").strip().splitlines() or [fallback])[-1][:200]
-
-
-def _tesseract(png):
-    try:
-        out = subprocess.run(["tesseract", str(png), "-", "tsv"], check=True, capture_output=True, text=True).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        raise Problem(f"Text recognition failed: {_last(getattr(error, 'stderr', None), str(error))}")
+def _tesseract(png, *earlier):
+    """The lines Tesseract reads. earlier says what failed before it, for the Problem when it fails too."""
+    out, why = _ran(["tesseract", str(png), "-", "tsv"])
+    if not why and not out.startswith("level\t"):
+        why = "it printed no TSV"
+    if why:
+        raise _failed(*earlier, f"Tesseract failed ({why})")
     lines = {}
     for row in out.splitlines()[1:]:
         cols = row.split("\t")
@@ -237,6 +247,30 @@ def _tesseract(png):
         line["y"] = min(line["y"], y)
     return [{"text": v["text"], "x": v["x"], "y": v["y"], "w": v["r"] - v["x"], "h": v["b"] - v["y"], "words": v["words"]}
             for v in lines.values()]
+
+
+def _ran(argv):
+    """(stdout, why) of a text recognition program. why says how it failed, and is '' when it ran and exited 0."""
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True)
+    except OSError as error:
+        return "", str(error)[:200]
+    if done.returncode == 0:
+        return done.stdout, ""
+    if said := last_line(done.stderr):
+        return done.stdout, said[:200]
+    if done.returncode > 0:
+        return done.stdout, f"exit {done.returncode}"
+    try:
+        killer = signal.Signals(-done.returncode).name
+    except ValueError:
+        killer = f"signal {-done.returncode}"
+    return done.stdout, f"killed by {killer}"
+
+
+def _failed(*causes):
+    """The Problem for a read that failed. Each cause says what one program did."""
+    return Problem(f"Text recognition failed: {'; '.join(causes)}.")
 
 
 def is_browser(address):
@@ -326,8 +360,11 @@ def narrowed(line, want):
 
 
 def find(screen, text, within=None):
-    """matches() on the screen now. within() gives the box to look in, or raises Problem when it has none."""
-    return matches(screen_text(screen), text, within() if within else None)
+    """matches() on the screen now. within() gives the box to look in, or raises Problem when it has none. The matches
+    of a read by Tesseract after Vision failed are a Fallback, empty or not."""
+    lines = screen_text(screen)
+    found = matches(lines, text, within() if within else None)
+    return Fallback(found, lines.why) if isinstance(lines, Fallback) else found
 
 
 def poll(look, seconds, present=True):
@@ -348,7 +385,15 @@ def poll(look, seconds, present=True):
 
 
 def wait_for(screen, text, seconds, present=True, within=None):
-    return poll(lambda: find(screen, text, within), seconds, present)
+    """find() until the text shows (or, with present False, is gone) or the seconds pass. A read by Tesseract after
+    Vision failed cannot show text gone, so with present False it counts as a read that failed."""
+    def look():
+        found = find(screen, text, within)
+        if not present and not found and isinstance(found, Fallback):
+            raise _failed(f"Apple Vision failed ({found.why})", f'a read by Tesseract cannot show that "{text}" is gone'
+                          + ("" if seconds else " (give it seconds, to wait for Vision)"))
+        return found
+    return poll(look, seconds, present)
 
 
 def center(line):

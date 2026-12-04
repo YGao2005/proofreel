@@ -21,9 +21,12 @@ the detail.
 
 Each command is one action, so an agent can drive the screen with the commands alone. To find words on the screen,
 proofreel uses Apple Vision on macOS hosts and Tesseract on other hosts. When Vision fails to read a screen, which it
-does now and then on a busy Mac, proofreel reads that screen with Tesseract if it is installed, and the run record
-gets a note that says so. Without Tesseract, that read is an error and never an empty screen: a `wait-text` or a
-`check` waits and reads again, and a `check no-text` does not pass on a read that failed.
+does now and then on a busy Mac, proofreel reads that screen with Tesseract if it is installed, and the detail of a
+`check` or `wait-text` that rests on that read says so. Without Tesseract, that read is an error and never an empty
+screen: a `wait-text` or a `check` waits and reads again. Tesseract misses text that Vision reads, small text most of
+all, so a read by Tesseract after Vision failed can show that text is on the screen and never that it is gone. On a Mac a `check no-text` passes only on a read by Vision: give it seconds to wait for one (it waits
+0 s unless told), and without a read by Vision in that time it fails with "could not run". On a host that has no Vision,
+Tesseract is the only reader, so a `check no-text` rests on it and can miss small text.
 
 ## Flows
 

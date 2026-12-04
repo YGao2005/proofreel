@@ -10,6 +10,7 @@ import json
 import time
 from pathlib import Path
 
+from .screen import read_by
 from .session import CHIP, Session
 
 FILE = "screens.jsonl"
@@ -26,8 +27,9 @@ def save(folder, lines, force=False):
     done = saves(folder)
     if not force and done and not any(e["kind"] in CHIP and e["t"] >= done[-1]["t"] for e in Session(folder).events()):
         return
+    by = read_by(lines)
     with open(Path(folder) / FILE, "a") as out:
-        out.write(json.dumps({"t": time.time(), "lines": [line["text"] for line in lines]}) + "\n")
+        out.write(json.dumps({"t": time.time(), "lines": [line["text"] for line in lines], **({"by": by} if by else {})}) + "\n")
 
 
 def short(text):
@@ -42,18 +44,23 @@ def listed(prefix, texts, limit):
 
 
 def steps(folder):
-    """One line for each step in which the screen text changed."""
-    events, rows, before = Session(folder).events(), [], []
+    """One line for each step in which the screen text changed. A save made by a read of Tesseract after Vision failed
+    (`by`) cannot show that text is gone, and the save after it cannot show that text appeared: the step says so, and
+    leaves that list out."""
+    events, rows, before = Session(folder).events(), [], {}
     names = [e for e in events if e["kind"] == "step"]
     for number, now in enumerate(saves(folder)):
         if number:
             name = next((e["text"] for e in reversed(names) if e["t"] < now["t"]), "the run")
-            seen = set(before)
-            appeared = [t for t in now["lines"] if t not in seen]
-            gone = [t for t in before if t not in set(now["lines"])]
-            rows.append(f"{len(rows) + 1}. {name}:" + (listed("appeared:", appeared, SHOWN) + listed("gone:", gone, GONE)
+            seen = set(before["lines"])
+            appeared = [t for t in now["lines"] if t not in seen and not before.get("by")]
+            gone = [t for t in before["lines"] if t not in set(now["lines"]) and not now.get("by")]
+            unknown = [f"what {word}" for word, by in (("appeared", before.get("by")), ("went", now.get("by"))) if by]
+            note = (f" ({' and '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not listed: "
+                    f"{now.get('by') or before.get('by')})") if unknown else ""
+            rows.append(f"{len(rows) + 1}. {name}:" + (listed("appeared:", appeared, SHOWN) + listed("gone:", gone, GONE) + note
                                                        or " the text did not change"))
-        before = now["lines"]
+        before = now
     return rows
 
 
