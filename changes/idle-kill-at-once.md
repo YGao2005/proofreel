@@ -1,1 +1,0 @@
-- **Fix:** the idle watchdog ends a browser at once. It asked the browser to close and wrote its cookies first, and then deleted the profile, so on a slow machine a browser stayed up for 15 s or more after the idle limit.
