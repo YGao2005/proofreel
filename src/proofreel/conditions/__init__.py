@@ -33,13 +33,15 @@ def lasts_one_recording(info, system=""):
 
 def record(name, given, system, recording):
     """The record of a condition, checked before anything runs: it fits the system, its values resolve, and it lasts
-    where it is asked to (one recording, or a state)."""
+    where it is asked to (one recording, or a state). `unapplied` names the values that this system leaves out
+    (manifest [unapplied]); the record has it only when there are any."""
     info = plugins.fits("condition", name, system)
     if lasts_one_recording(info, system) != recording:
         raise Problem(f"Condition {name} lasts one recording: proofreel start <name> --condition {name}[:KEY=VALUE,...], "
                       f"or a flow line condition {name}." if lasts_one_recording(info, system) else
                       f"Condition {name} is kept in a state: proofreel vm build <state> --from <base> --condition {name}.")
     return {"name": info["name"], "version": info["version"], "values": plugins.resolve(info, given),
+            **({"unapplied": info["unapplied"][system]} if info["unapplied"].get(system) else {}),
             **({"recording": True} if recording else {})}
 
 

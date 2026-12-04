@@ -1,0 +1,1 @@
+- **Fix:** A `slow-network` run on the web no longer lists jitter and loss in the run's header. DevTools shapes latency and rate only, so the header now shows `profile`, `latency`, and `rate`; a run in a VM still lists all its values.

@@ -8,7 +8,8 @@ A name is found in this order, and the first match wins:
 
 Every manifest has name (the folder's name), version, os (the guest systems it works on), fidelity (what it does not
 reproduce), and [values] (name = default; "" means the value is required). [profiles] names sets of values: the value
-`profile` picks one, and a value that is given replaces the profile's. Each kind adds its own fields and says which
+`profile` picks one, and a value that is given replaces the profile's. [unapplied] names, for a system that cannot apply
+some of the values, the ones it leaves out: a run on that system does not show them as applied. Each kind adds its own fields and says which
 scripts it needs. A step that runs in the guest is <step>.sh on macOS and Linux, and <step>.ps1 on Windows
 (guest.py decides). host.sh, if it is there, runs on the host first, in a copy of the folder ($OUT), and that copy
 goes to the guest.
@@ -94,7 +95,13 @@ def manifest(kind, path):
         raise ValueError(f"{path.name}/{kind}.toml has [profiles] and no value profile to pick one.")
     if unknown := sorted({k for p in profiles.values() for k in p} - set(values)):
         raise ValueError(f"{path.name}/{kind}.toml: [profiles] set {', '.join(unknown)}, which are not in [values].")
-    return {**info, "values": values, "profiles": profiles}
+    unapplied = info.get("unapplied", {})
+    if unknown := sorted(set(unapplied) - set(info["os"])):
+        raise ValueError(f"{path.name}/{kind}.toml: unapplied names the system {', '.join(unknown)}, which is not in os.")
+    for system, names in unapplied.items():
+        if unknown := sorted(set(names) - set(values)):
+            raise ValueError(f"{path.name}/{kind}.toml: unapplied.{system} names {', '.join(unknown)}, which are not in [values].")
+    return {**info, "values": values, "profiles": profiles, "unapplied": unapplied}
 
 
 def spec(item):

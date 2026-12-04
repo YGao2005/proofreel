@@ -7,6 +7,9 @@ checks = "Each way has its shaping (netem on Linux, a dummynet pipe on macOS), a
 removes = "Deletes the links, pipes, and rules, then checks that none is left. Apply runs it first too, so a run that stopped half way leaves nothing behind."
 fidelity = "latency and jitter are round trip: each way gets half. loss is for each way, so a round trip loses about twice as much. rate caps each way. Jitter on Linux reorders packets, which slows TCP more than most real networks do. macOS dummynet has no jitter: it is left out there. The interface stays up, so the app is never told that it is offline. On the web: DevTools shapes only the requests of the page, with the profile's full round-trip latency and its rate, for one recording; it has no jitter and no loss, and DNS is not shaped."
 
+[unapplied]
+web = ["jitter", "loss"]
+
 [values]
 profile = "3g"
 latency = "0ms"

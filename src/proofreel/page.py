@@ -56,9 +56,10 @@ def run_data(folder, info, events, length, real, clock, camera, measured=None):
 
 
 def condition(record):
-    """A condition as the meta line names it, with its values when it lasted this recording only."""
+    """A condition as the meta line names it, with the values its system applies when it lasted this recording only."""
     # WHY: a state's values can be host paths, such as DMG.
-    values = " ".join(f"{k}={v}" for k, v in record.get("values", {}).items()) if record.get("recording") else ""
+    values = " ".join(f"{k}={v}" for k, v in record.get("values", {}).items() if k not in record.get("unapplied", ())
+                      ) if record.get("recording") else ""
     return f"{record['name']} ({values})" if values else record["name"]
 
 

@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from proofreel import Problem, cli, conditions, page, plugins, recording, vm
+from proofreel import Problem, cli, conditions, emulation, motion, page, plugins, recording, vm
 
 FOLDER = plugins.find("condition", "slow-network")
 INFO = plugins.manifest("condition", FOLDER)
@@ -182,3 +182,32 @@ def test_stop_removes_a_recording_condition_and_the_page_says_its_values(home, m
     assert [(e["text"], e["ok"], e["detail"]) for e in events] == [("slow-network is removed", True, "Not shaped: enp0s4.")]
     assert page.condition(record) == "slow-network (profile=3g latency=300ms jitter=50ms loss=1% rate=1mbit)"
     assert page.condition({"name": "run-from-dmg", "values": {"DMG": "/Users/me/x.dmg"}}) == "run-from-dmg"
+
+
+def test_a_web_run_names_only_the_values_devtools_applies_and_a_vm_run_names_all(tmp_path):
+    def meta(system):
+        record = conditions.record("slow-network", {}, system, recording=True)
+        return page.run_data(tmp_path, {"os": system, "conditions": [record]}, [], 1, 1, motion.Clock([[0.0, 0.0]]), None)["meta"], record
+
+    assert meta("web")[0] == ["conditions slow-network (profile=3g latency=300ms rate=1mbit)"]
+    assert meta("linux")[0] == ["conditions slow-network (profile=3g latency=300ms jitter=50ms loss=1% rate=1mbit)"]
+    assert meta("web")[1]["values"] == meta("linux")[1]["values"] and "unapplied" not in meta("linux")[1]
+
+
+def test_the_values_a_web_run_leaves_out_do_not_change_what_devtools_applies():
+    values = plugins.resolve(INFO, {})
+    assert INFO["unapplied"] == {"web": ["jitter", "loss"]}
+    for name in INFO["unapplied"]["web"]:
+        assert emulation.slow_network({**values, name: "changed"}) == emulation.slow_network(values)
+
+
+@pytest.mark.parametrize("unapplied, problem", [('web = ["speed"]', "unapplied.web names speed"),
+                                                ('mac = ["loss"]', "unapplied names the system mac")])
+def test_a_manifest_leaves_out_only_its_own_values_on_the_systems_it_names(tmp_path, unapplied, problem):
+    folder = tmp_path / "slow-network"
+    shutil.copytree(FOLDER, folder)
+    text = (folder / "condition.toml").read_text().split("[unapplied]")[0].split("[values]")[0]
+    (folder / "condition.toml").write_text(text + f"[unapplied]\n{unapplied}\n\n[values]" +
+                                           (FOLDER / "condition.toml").read_text().split("[values]")[1])
+    with pytest.raises(ValueError, match=problem):
+        plugins.manifest("condition", folder)
