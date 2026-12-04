@@ -3,7 +3,8 @@
 chrome.boot starts it beside Chrome, in the same session. Every proofreel command that uses the run, and the
 recorder while it records, touch the beat file. The watchdog ends the run browser when the beat is older than
 the idle time, or when Chrome has died. While Chrome starts there is no beat file, and it gets chrome.START_SECONDS more. It leaves when the run's pid file is gone or names another Chrome (vm down,
-or a newer run). It ends only the Chrome of its own profile folder.
+or a newer run). It ends only the Chrome of its own profile folder. Before it ends the browser, it writes one line with the
+reason and the times it read (chrome.note): a failure of `vm up` shows it with Chrome's own output (chrome.output).
 """
 
 import json
@@ -29,6 +30,19 @@ def stopped(address, message):
             temp.replace(vm.CURRENT)
 
 
+def reason(pid, gone, pidfile_age, beat_age, idle):
+    """The line for chrome.note: which end it was (Chrome gone, or no command for too long), and the times it read."""
+    if gone > 1:
+        why = f"Gone: Chrome (pid {pid}) was not running at {gone} checks in a row."
+    elif beat_age is None:
+        why = "Quiet: no beat file, so START_SECONDS and then the idle limit passed."
+    else:
+        why = "Quiet: no proofreel command within the idle limit."
+    beat = "no beat file" if beat_age is None else f"beat file {beat_age:.1f} s old"
+    return (f"proofreel idle watchdog: ended the browser. {why} Times: pid file {pidfile_age:.1f} s old, {beat}, "
+            f"idle limit {idle:g} s, START_SECONDS {chrome.START_SECONDS} s.")
+
+
 def watch(idle):
     """Run until the browser ends. The pid file says which Chrome this watchdog guards."""
     mine = chrome.pidfile().read_text()
@@ -40,13 +54,16 @@ def watch(idle):
         if not chrome.pidfile().exists() or chrome.pidfile().read_text() != mine:
             return
         gone = 0 if alive(int(pid)) else gone + 1
-        quiet = time.time() - beat.stat().st_mtime if beat.exists() else \
-            time.time() - chrome.pidfile().stat().st_mtime - chrome.START_SECONDS
+        now = time.time()
+        pidfile_age = now - chrome.pidfile().stat().st_mtime
+        beat_age = now - beat.stat().st_mtime if beat.exists() else None
+        quiet = pidfile_age - chrome.START_SECONDS if beat_age is None else beat_age
         if gone > 1 or quiet > idle:
             break
     minutes = f"{idle / 60:g} min" if idle >= 60 else f"{idle:g} s"
     stopped(address, f"The browser stopped after {minutes} with no proofreel command. Start it again: proofreel vm up web."
             if gone <= 1 else "The browser closed. Start it again: proofreel vm up web.")
+    chrome.note(reason(pid, gone, pidfile_age, beat_age, idle))
     chrome.quit_chrome()
     shutil.rmtree(chrome.folder(vm.MACHINE), ignore_errors=True)
     beat.unlink(missing_ok=True)

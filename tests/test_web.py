@@ -2,6 +2,8 @@ import http.server
 import threading
 import json
 import subprocess
+import sys
+import textwrap
 import time
 
 import pytest
@@ -315,3 +317,52 @@ def test_a_browser_that_ends_at_start_says_how_it_ended(home, monkeypatch, tmp_p
     monkeypatch.setattr(chrome, "find_chrome", lambda: str(fake))
     with pytest.raises(Problem, match=r"Chrome did not start: it ended with code 3\. Its output: no display here"):
         vm.up("web")
+
+
+def test_a_browser_lost_while_it_fits_says_what_it_printed_and_why_its_watchdog_ended_it(home, monkeypatch, tmp_path):
+    """The Chrome of the flaky run answered at start and was gone at the fit. What it printed, and the line of its
+    watchdog, are what a person has to read. A line of an earlier browser is not."""
+    fake = tmp_path / "fake-chrome"
+    fake.write_text(f"#!{sys.executable}\n" + textwrap.dedent("""
+        import http.server, sys
+        print("no sandbox here", flush=True)
+        port = next(int(a.split("=")[1]) for a in sys.argv if a.startswith("--remote-debugging-port="))
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *_):
+                pass
+
+        http.server.HTTPServer(("127.0.0.1", port), Answer).handle_request()
+    """))
+    fake.chmod(0o755)
+
+    class Lost:
+        def __init__(self, address):
+            self.address = address
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def fit(self, width, height):
+            chrome.note("proofreel idle watchdog: ended the browser. Quiet: this one.")
+            raise Problem(f"The browser at {self.address} stopped answering (WebSocketConnectionClosedException()).")
+
+    monkeypatch.setattr(chrome, "find_chrome", lambda: str(fake))
+    monkeypatch.setattr(chrome, "WebScreen", Lost)
+    chrome.FOLDER.mkdir()
+    chrome.note("proofreel idle watchdog: ended the browser. Quiet: an earlier one.")
+    try:
+        with pytest.raises(Problem, match=r"stopped answering \(WebSocketConnectionClosedException\(\)\)\. Its output: "
+                                          r"no sandbox here\nproofreel idle watchdog: ended the browser\. Quiet: this one\. "
+                                          r"\(see .*\.log\)\."):
+            vm.up("web")
+    finally:
+        chrome.stop()

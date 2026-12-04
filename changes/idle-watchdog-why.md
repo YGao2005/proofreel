@@ -1,0 +1,1 @@
+- **Fix:** when `proofreel vm up web` lost its browser while it started ("The browser at cdp://... stopped answering"), the error did not say why. It now ends with what Chrome printed, and, if the idle watchdog ended the browser, the reason (no command for too long, or Chrome gone) with the times it read.

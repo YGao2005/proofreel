@@ -1,3 +1,4 @@
+import json
 import os
 import signal
 import subprocess
@@ -7,7 +8,7 @@ import time
 
 import pytest
 
-from proofreel import Problem, chrome, vm
+from proofreel import Problem, chrome, idle, vm
 
 
 def running(pattern):
@@ -71,3 +72,81 @@ def test_a_killed_pytest_leaves_no_chrome(tmp_path, chrome_path):
     finally:
         child.kill()
         subprocess.run(["pkill", "-KILL", "-f", "--", str(tmp_path / "home")], check=False)
+
+
+class Clock:
+    """A clock that sleep moves, so the watchdog's seconds pass at once."""
+
+    def __init__(self):
+        self.now = time.time()
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture
+def watched(home, monkeypatch):
+    """A watchdog on a Chrome that is not there: its clock and its pid check are fakes, and quitting Chrome only
+    reads what a failure shows (chrome.output) at that moment. Returns (clock, what was shown when Chrome was quit)."""
+    clock, seen = Clock(), []
+    monkeypatch.setattr(idle, "time", clock)
+    monkeypatch.setattr(chrome, "quit_chrome", lambda: seen.append(chrome.output()))
+    chrome.FOLDER.mkdir(parents=True)
+    chrome.pidfile().write_text("4242 cdp://127.0.0.1:9")
+    chrome.log().write_text("[ERROR:fake] Chrome says hi\n")
+    vm.CURRENT.write_text(json.dumps({"screen": "cdp://127.0.0.1:9"}))
+    return clock, seen
+
+
+def age(path, clock, seconds):
+    os.utime(path, (clock.now - seconds, clock.now - seconds))
+
+
+def test_a_watchdog_that_ends_a_quiet_browser_says_why_before_it_quits_chrome(watched, monkeypatch):
+    clock, seen = watched
+    age(chrome.pidfile(), clock, 12)
+    chrome.beat().touch()
+    age(chrome.beat(), clock, 1)
+    monkeypatch.setattr(idle, "alive", lambda pid: True)
+    idle.watch(3)
+    line = ("proofreel idle watchdog: ended the browser. Quiet: no proofreel command within the idle limit. "
+            "Times: pid file 15.0 s old, beat file 4.0 s old, idle limit 3 s, START_SECONDS 30 s.")
+    assert chrome.output() == f"[ERROR:fake] Chrome says hi\n{line}"
+    assert seen == [chrome.output()]
+    assert json.loads(vm.CURRENT.read_text())["stopped"].startswith("The browser stopped after 3 s with no proofreel command.")
+
+
+def test_a_watchdog_that_ends_a_browser_that_never_beat_says_why_before_it_quits_chrome(watched, monkeypatch):
+    clock, seen = watched
+    age(chrome.pidfile(), clock, 10)
+    monkeypatch.setattr(idle, "alive", lambda pid: True)
+    idle.watch(3)
+    line = ("proofreel idle watchdog: ended the browser. Quiet: no beat file, so START_SECONDS and then the idle limit "
+            "passed. Times: pid file 34.0 s old, no beat file, idle limit 3 s, START_SECONDS 30 s.")
+    assert chrome.output() == f"[ERROR:fake] Chrome says hi\n{line}"
+    assert seen == [chrome.output()]
+
+
+def test_a_watchdog_that_finds_chrome_gone_says_why_before_it_quits_chrome(watched, monkeypatch):
+    clock, seen = watched
+    age(chrome.pidfile(), clock, 5)
+    chrome.beat().touch()
+    age(chrome.beat(), clock, 0)
+    monkeypatch.setattr(idle, "alive", lambda pid: False)
+    idle.watch(3)
+    line = ("proofreel idle watchdog: ended the browser. Gone: Chrome (pid 4242) was not running at 2 checks in a row. "
+            "Times: pid file 7.0 s old, beat file 2.0 s old, idle limit 3 s, START_SECONDS 30 s.")
+    assert chrome.output() == f"[ERROR:fake] Chrome says hi\n{line}"
+    assert seen == [chrome.output()]
+    assert json.loads(vm.CURRENT.read_text())["stopped"] == "The browser closed. Start it again: proofreel vm up web."
+
+
+def test_a_watchdog_that_leaves_because_the_run_ended_writes_nothing(watched, monkeypatch):
+    _, seen = watched
+    monkeypatch.setattr(idle, "alive", lambda pid: True)
+    monkeypatch.setattr(idle.time, "sleep", lambda seconds: chrome.pidfile().unlink())
+    idle.watch(3)
+    assert chrome.output() == "[ERROR:fake] Chrome says hi" and seen == []
