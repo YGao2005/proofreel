@@ -1,0 +1,1 @@
+- **Fix:** one failed Apple Vision read no longer ends the run. When Vision fails (the Neural Engine rebuilding its cache on a busy Mac), proofreel reads that screen with Tesseract if it is installed, and the run record gets one note that says so. Without Tesseract the read is an error: a wait reads again, and a `check no-text` never passes on a read that failed.

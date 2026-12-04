@@ -178,7 +178,7 @@ class Screen(Keyboard):
 
 
 def ocr_helper():
-    """Apple Vision text recognition on macOS (compiled once), else Tesseract."""
+    """The command of Apple Vision text recognition on macOS (compiled once), or None when Tesseract reads."""
     if platform.system() == "Darwin" and shutil.which("swiftc"):
         return [str(swift_tool("ocr.swift"))]
     if shutil.which("tesseract"):
@@ -187,24 +187,42 @@ def ocr_helper():
 
 
 def read_text(png):
-    """The text lines in a screenshot: [{text, x, y, w, h, words: [{text, x, y, w, h}]}] in pixels, top to bottom."""
+    """The text lines in a screenshot: [{text, x, y, w, h, words: [{text, x, y, w, h}]}] in pixels, top to bottom.
+    A read that fails raises Problem: no lines means the screen has no text, never that the read failed."""
     helper = ocr_helper()
-    if helper:
-        done = subprocess.run([*helper, str(png)], capture_output=True, text=True)
+    return sorted(_vision(helper, png) if helper else _tesseract(png), key=lambda line: (line["y"], line["x"]))
+
+
+def _vision(helper, png):
+    """The lines Apple Vision reads. Vision fails now and then on a busy host (#119: with the Neural Engine rebuilding
+    its model cache, every read failed for minutes). Such a read goes to Tesseract when it is installed, else it is a
+    Problem, which a wait counts as not seen yet. Either way the run record says that Vision failed, once."""
+    done = subprocess.run([*helper, str(png)], capture_output=True, text=True)
+    try:
         if done.returncode == 0:
-            lines = json.loads(done.stdout)
-        elif shutil.which("tesseract"):
-            lines = _tesseract(png)
-        else:
-            # WHY: Vision fails now and then on a busy host (#119); a Problem inside a wait counts as not seen yet.
-            raise Problem(f"Text recognition failed: {(done.stderr.strip().splitlines() or ['exit ' + str(done.returncode)])[-1][:200]}")
-    else:
-        lines = _tesseract(png)
-    return sorted(lines, key=lambda line: (line["y"], line["x"]))
+            return json.loads(done.stdout)
+        why = _last(done.stderr, f"exit {done.returncode}")
+    except json.JSONDecodeError:
+        why = "it printed no lines"
+    from . import recording  # WHY: recording imports this module.
+    installed = shutil.which("tesseract")
+    recording.note_once(f"Apple Vision failed to read the screen ({why}), " + (
+        "so it is read with Tesseract, whose lines can differ from Vision's." if installed else
+        "and tesseract is not installed to read it instead."))
+    if not installed:
+        raise Problem(f"Text recognition failed: {why}")
+    return _tesseract(png)
+
+
+def _last(text, fallback):
+    return ((text or "").strip().splitlines() or [fallback])[-1][:200]
 
 
 def _tesseract(png):
-    out = subprocess.run(["tesseract", str(png), "-", "tsv"], check=True, capture_output=True, text=True).stdout
+    try:
+        out = subprocess.run(["tesseract", str(png), "-", "tsv"], check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise Problem(f"Text recognition failed: {_last(getattr(error, 'stderr', None), str(error))}")
     lines = {}
     for row in out.splitlines()[1:]:
         cols = row.split("\t")

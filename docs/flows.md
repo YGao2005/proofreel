@@ -20,7 +20,10 @@ Give `--label` to say what a command check proves. The page shows the label, and
 the detail.
 
 Each command is one action, so an agent can drive the screen with the commands alone. To find words on the screen,
-proofreel uses Apple Vision on macOS hosts and Tesseract on other hosts.
+proofreel uses Apple Vision on macOS hosts and Tesseract on other hosts. When Vision fails to read a screen, which it
+does now and then on a busy Mac, proofreel reads that screen with Tesseract if it is installed, and the run record
+gets a note that says so. Without Tesseract, that read is an error and never an empty screen: a `wait-text` or a
+`check` waits and reads again, and a `check no-text` does not pass on a read that failed.
 
 ## Flows
 

@@ -81,6 +81,12 @@ def log(kind, text, t=None, end=None, **fields):
         session.Session(active["dir"]).log(kind, text, t, end, **fields)
 
 
+def note_once(text):
+    """Add a note to the current recording, unless it has this note already. With no recording, do nothing."""
+    if (active := current()) and all(e["text"] != text for e in session.Session(active["dir"]).events() if e["kind"] == "note"):
+        log("note", text)
+
+
 def start(name, server, password, info, fps=30, reduce=0, run=None):
     """Make the session folder, start the recorder, and return the folder once the first frame is on disk."""
     if active := unstopped():
