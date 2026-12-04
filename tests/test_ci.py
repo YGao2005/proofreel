@@ -1,10 +1,13 @@
 import json
+import re
+from fnmatch import fnmatch
 
 import pytest
 import subprocess
 from pathlib import Path
 
 from proofreel import Problem, ci, cli, page
+from proofreel import chrome as runner
 
 ROOT = Path(__file__).parents[1]
 
@@ -229,3 +232,25 @@ def test_post_changes_the_comment_with_the_marker_else_makes_one(tmp_path):
     assert calls[-1][:3] == ("api", "-X", "PATCH") and calls[-1][3] == "repos/o/r/issues/comments/41"
     assert ci.post("o/r", 3, "body", fake("")) == 77
     assert calls[-1][1] == "repos/o/r/issues/3/comments" and "-X" not in calls[-1]
+
+
+def chrome_log_paths(workflow):
+    """The paths the upload-artifact step of a workflow reads: its one `path:` line, or the lines of its block."""
+    text = (ROOT / ".github" / "workflows" / workflow).read_text()
+    step = text.split("actions/upload-artifact@v4", 1)[1].split("if-no-files-found", 1)[0]
+    return re.findall(r"^\s*(?:path:\s*)?(!?\$\{\{ runner\.temp \}\}\S*)\s*$", step, re.M)
+
+
+def test_the_proof_job_uploads_the_chrome_log_from_where_the_action_and_chrome_put_it():
+    # WHY: if-no-files-found is ignore, so a path that no longer matches uploads nothing and CI stays green.
+    home = re.search(r"PROOFREEL_HOME: (.+)", (ROOT / "action.yml").read_text()).group(1).strip()
+    assert chrome_log_paths("proof.yml") == [f"{home}/{runner.FOLDER.name}/*.log"]
+
+
+def test_the_test_job_uploads_the_chrome_logs_from_under_its_basetemp():
+    # WHY: if-no-files-found is ignore, so a path that no longer matches uploads nothing and CI stays green.
+    base = re.search(r'--basetemp="\$RUNNER_TEMP/([^"]+)"', (ROOT / ".github" / "workflows" / "test.yml").read_text()).group(1)
+    paths = chrome_log_paths("test.yml")
+    assert paths and all(path.removeprefix("!").startswith(f"${{{{ runner.temp }}}}/{base}/") for path in paths)
+    wanted = [path for path in paths if not path.startswith("!")]
+    assert len(wanted) == 1 and wanted[0].endswith("/*.log") and fnmatch(runner.FOLDER.name, wanted[0].split("/")[-2])

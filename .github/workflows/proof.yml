@@ -17,6 +17,8 @@ jobs:
           title: Acme Notes
       # Chrome sometimes does not start on a runner (#103). Its log says why. The action sets PROOFREEL_HOME
       # to runner.temp/proofreel-home (action.yml), and Chrome keeps its log in chrome/ of that home.
+      # LIMIT: every flow runs in that one home and each Chrome start opens the log with "w" (chrome.boot), so this
+      # holds the log of the last start only. A start that failed in an earlier flow is already overwritten (#103).
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
