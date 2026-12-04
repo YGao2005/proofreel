@@ -84,7 +84,7 @@ phase groups main-path states under one label; a phase with an empty `main` hold
 |---|---|
 | `id`, `question` | One question |
 | `options`, `pick` | Two or more options, and the recommended one (its text or its index) |
-| `lead` | `true` for a call that the person must answer: privacy, consent, a new kind of stored data, cost, product direction, or a choice that is hard to undo |
+| `lead` | `true` for a call that the person is asked: privacy, consent, a new kind of stored data, cost, product direction, or a choice that is hard to undo. The page lists it under "Needs your answer" until it has a pick. An Approve with no pick takes the recommended option |
 | `why`, `ctx` | One line of why the pick is recommended, and the situation in two sentences |
 | `state_ids` | The states that the decision changes |
 | `answered` | Words that say when and how the person decided it already |
@@ -151,7 +151,7 @@ checked), `states` are the state ids that the step reaches, and `img` is a pictu
 
 The person's answers are documents with the key `<kind>:<id>`. `kind` is `understood`, `scale`, `example`, `decision`,
 `module`, `work`, `requirement`, or `state`. Each takes `note` (text, up to 4000 characters). A `decision` also takes `choice` (an option
-index, or `null` for the recommended one). The key `review` takes `note` and `approved` (`true` or `false`, for a
+index; the page saves the index of the recommended option too, and `null` takes a pick back). The key `review` takes `note` and `approved` (`true` or `false`, for a
 page outside the inbox).
 
 ## screens.js and decisions.js

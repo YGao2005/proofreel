@@ -248,8 +248,6 @@ def decide_plan(item, verdict, text, drafts):
     machine, answers = machine_of(item), item.get("answers", {})
     for key, note in drafts.items():
         answers = plan.answer(machine, answers, key, {"note": note})
-    if verdict.startswith("approve") and (calls := plan.open_calls(machine, answers)):
-        raise Problem(f"Answer the calls first: {'; '.join(d['question'] for d in calls)}")
     said = plan.answered(answers) or item.get("comments")
     if (verdict == "approve_next" and not text) or (verdict == "needs_work" and not text and not said):
         raise Problem("This decision needs a text.")

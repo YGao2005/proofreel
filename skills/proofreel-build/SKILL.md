@@ -34,7 +34,7 @@ one Workflow per wave              │ pipeline(packages): build ─► review �
 
 Stop and say what is missing if any item is false.
 
-- The lead approved the plan in the review inbox, and the answers the wait printed are in the machine. No `lead` decision is open for this wave's packages. A package that needs an open call waits; the others go.
+- The lead approved the plan in the review inbox, and the answers the wait printed are in the machine. No `lead` decision is open for this wave's packages: a call that the approval left with no pick (`recommended, not picked`) takes the recommended option; a call that only has a note, in a Needs work verdict, waits, and the others go.
 - `proofreel plan check <folder>` passes: every new state, requirement and module has one owner package, no path is in two `owns`, no dependency cycle. Split size L.
 - Every table in `data`, every event a surface waits for, and every job has an owner package. The check cannot see these; in the first real run, two had none, and each cost a stopped agent and a re-run.
 - Every state that is not `exists`, each of its `actions`, every outside event's producer, and every product decision's pick has an owner package. A state the machine knows but no surface draws, or an event only a debug link sends, is not built. In the first run, five ways in and two rules had no owner, and only the proof and a release build found them, after all merges. Run the same audit against the code before the proof.

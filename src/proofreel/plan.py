@@ -203,15 +203,14 @@ def answer(machine, answers, key, patch):
 
 
 def status(decision, doc):
-    """open (a call with no answer), default, comment (a note and no pick), agreed, or changed: as on the page."""
+    """open (a lead call with no pick), default, comment (a note and no pick), agreed, or changed: as on the page.
+    A decision with `answered` was settled before the review: with no pick of the person, it is agreed."""
     doc = doc or {}
     if doc.get("choice") is None:
+        if decision.get("answered"):
+            return "agreed"
         return "comment" if doc.get("note") else "open" if decision.get("lead") else "default"
     return "agreed" if doc["choice"] == pick_of(decision) else "changed"
-
-
-def open_calls(machine, answers):
-    return [d for d in machine["decisions"] if status(d, answers.get(f"decision:{d['id']}")) == "open"]
 
 
 def told(machine, answers):
@@ -220,7 +219,8 @@ def told(machine, answers):
     for d in machine["decisions"]:
         doc, options = answers.get(f"decision:{d['id']}") or {}, d["options"]
         st, rec = status(d, doc), options[pick_of(d)]
-        said = {"open": "open", "comment": "no pick", "agreed": rec, "default": rec,
+        unpicked = f"{rec} (recommended, not picked)"
+        said = {"open": unpicked, "comment": unpicked, "agreed": rec, "default": rec,
                 "changed": f"{options[doc.get('choice') or 0]} (recommended: {rec})"}[st]
         if d.get("lead"):
             calls.append(f"{d['id']} = {said}")

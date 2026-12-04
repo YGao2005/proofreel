@@ -62,8 +62,9 @@ the checks and waits until the next step or state, and its picture is the last s
 
 ## Review a plan
 
-Some decisions are *calls* (`lead` is true): the person must answer them. The other decisions go with the recommended
-option unless the person picks another one.
+Some decisions are *calls* (`lead` is true): the page shows them under "Needs your answer" until the person picks an
+option (the recommended one counts) or the decision has `answered`. The other decisions go with the recommended option
+unless the person picks another one.
 
 Picks and notes save to the inbox at once. The item keeps them as `answers`, in the documents of the claude.ai version
 of the page. The key is `<kind>:<id>`: `decision:<id>` is `{choice, note}`, and `understood`, `example`, `work`,
@@ -71,8 +72,9 @@ of the page. The key is `<kind>:<id>`: `decision:<id>` is `{choice, note}`, and 
 
 The inbox buttons give the verdict (the page has no Approve button inside the inbox), as for a proof. A press also saves
 each note that the person typed and did not save.
-Approve needs an answer to each call. Needs work can have no text when the answers say what to change. Undo works as
-for a proof.
+Approve with a call that has no pick takes the recommended option, and the agent's text says so: `d-x = <option>
+(recommended, not picked)`. Needs work can have no text when the answers say what to change. Undo works as for a
+proof.
 
 ## What the agent reads
 

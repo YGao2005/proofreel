@@ -83,6 +83,20 @@ def test_told_reports_calls_picks_and_notes_of_every_kind_in_tab_order():
         'requirement r-speed ("A report of 10,000 rows exports in under 5 seconds.") "Q"; state idle ("Report page") "S"; plan "R". Recommended picks accepted for 2 others')
 
 
+def test_a_call_that_was_settled_before_the_review_is_not_open():
+    m = machine()
+    assert plan.status(m["decisions"][0], {}) == "open"
+    m["decisions"][0]["answered"] = "by the lead on 12-02"
+    assert plan.status(m["decisions"][0], {}) == "agreed"
+
+
+def test_a_pick_of_the_recommended_option_is_an_answer_and_a_call_with_no_pick_says_so():
+    m = machine()
+    assert plan.status(m["decisions"][0], {"choice": 1}) == "agreed"
+    assert plan.told(m, {}).startswith("Calls: d-formats = PDF and CSV (recommended, not picked).")
+    assert plan.told(m, plan.answer(m, {}, "decision:d-formats", {"choice": 1})).startswith("Calls: d-formats = PDF and CSV.")
+
+
 def test_told_shortens_a_long_text_to_60_characters():
     m = machine()
     m["requirements"][0]["text"] = "The report page has an Export button that lists PDF and CSV and nothing else at all."
