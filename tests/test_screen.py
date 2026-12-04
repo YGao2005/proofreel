@@ -46,6 +46,18 @@ def test_vision_gives_each_word_its_own_box(tmp_path):
     assert match["w"] < full["w"] / 3 and match["x"] > full["x"] + full["w"] / 2
 
 
+@pytest.mark.skipif(platform.system() != "Darwin" or not shutil.which("swiftc"), reason="Apple Vision only")
+def test_vision_lines_of_a_paragraph_give_a_click_on_the_first_line_of_a_wrapped_phrase(tmp_path):
+    image = Image.new("RGB", (1200, 200), "white")
+    for row, text in enumerate(("The model trains for a fixed number of epochs and the learning rate decays on a",
+                                "schedule that does not depend on how the loss moves.")):
+        ImageDraw.Draw(image).text((80, 60 + row * 40), text, fill="black", font=ImageFont.load_default(size=26))
+    image.save(tmp_path / "t.png")
+    lines = screen.read_text(tmp_path / "t.png")
+    [match] = screen.matches(lines, "decays on a schedule")
+    assert len(lines) == 2 and lines[0]["y"] <= screen.center(match)[1] < lines[0]["y"] + lines[0]["h"]
+
+
 class Client:
     """A VNC client whose server answers the given number of full-frame requests on each connection."""
     def __init__(self, log, answers):
@@ -130,3 +142,48 @@ def test_a_check_scoped_to_an_element_that_is_not_there_fails_and_says_why(tmp_p
     event = json.loads((session / "events.jsonl").read_text())
     assert "only a macOS run VM has the accessibility tree" in event["detail"]
     assert cli.run_check(args("check", "no-text", "Error", "--in", "0,0,10,10"), None, None) == 0
+
+
+# A paragraph of a card that wraps: the phrase "fixed epochs" runs over the line break, the lines at y 100-118 and 124-142.
+PARAGRAPH = [line("Training runs at fixed", 100, 100, h=18), line("epochs and more", 100, 124, h=18)]
+
+
+@pytest.fixture
+def paragraph(monkeypatch):
+    monkeypatch.setattr(cli, "screen_text", lambda s: PARAGRAPH)
+    monkeypatch.setattr(screen, "screen_text", lambda s: PARAGRAPH)
+
+
+def test_check_text_finds_a_phrase_that_wraps_onto_two_lines(paragraph):
+    """Refs #67: check text goes through the same matcher as click-text, so words on adjacent lines pass."""
+    ok, label, detail = cli.check(args("check", "text", "fixed epochs", "0"), None, None)
+    assert (ok, label, detail) == (True, '"fixed epochs" is on the screen', "")
+    assert cli.check(args("check", "no-text", "fixed epochs", "0"), None, None)[0] is False
+    assert cli.check(args("check", "text", "epochs fixed", "0"), None, None)[0] is False
+
+
+def test_a_phrase_that_wraps_is_clicked_on_its_first_line(paragraph):
+    assert cli.locate(args("click-text", "fixed epochs", "--timeout", "0"), None, None) == [(270, 109)]
+    assert cli.locate(args("click-text", "Training runs at fixed epochs", "--timeout", "0"), None, None) == [(195, 109)]
+
+
+def test_a_wrapped_phrase_is_cut_to_its_first_line_and_keeps_its_words(paragraph):
+    [match] = screen.find(None, "fixed epochs")
+    assert (match["text"], match["x"], match["y"], match["w"], match["h"]) == ("fixed epochs", 250, 100, 40, 18)
+    [whole] = screen.find(None, "Training runs at fixed epochs and more")
+    assert (whole["text"], whole["x"], whole["y"], whole["w"], whole["h"]) == (
+        "Training runs at fixed epochs and more", 100, 100, 190, 18)
+
+
+def test_a_check_in_the_box_of_the_first_line_finds_a_wrapped_phrase(paragraph):
+    assert cli.check(args("check", "text", "fixed epochs", "0", "--in", "0,90,800,30"), None, None)[0] is True
+    assert cli.check(args("check", "text", "fixed epochs", "0", "--in", "0,120,800,30"), None, None)[0] is False
+
+
+def test_a_phrase_on_one_line_is_found_once_though_a_line_follows_it(paragraph):
+    assert [(m["x"], m["y"]) for m in screen.find(None, "fixed")] == [(250, 100)]
+    assert [(m["x"], m["y"]) for m in screen.find(None, "epochs")] == [(100, 124)]
+    stacked = [line("Import", 100, 50, h=18), line("Export", 100, 74, h=18)]
+    assert [m["y"] for m in screen.matches(stacked, "Import")] == [50]
+    assert [m["y"] for m in screen.matches(stacked, "Export")] == [74]
+    assert [m["text"] for m in screen.matches(stacked, "Import Export")] == ["Import Export"]
