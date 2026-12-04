@@ -3,7 +3,7 @@
 ## Test
 - One file, from a worktree: `PYTHONPATH=$PWD/src python -m pytest tests/test_screen.py -q`. Why, and the check that the code under test is yours: [AGENTS.md](../AGENTS.md#test).
 - The whole suite and the JS checks are CI's job ([test.yml](../.github/workflows/test.yml)). JS only: `node --test tests/js/*.test.js`.
-- Tests that start Chrome (`test_web.py`, `test_web_conditions.py`, `test_idle.py`, `test_inbox.py`, `test_review_page.py`, `test_plan_page.py`, `test_tracks_alignment.py`) run one at a time under the heavy lock: `lockf -k ~/.proofreel-heavy.lock env PYTHONPATH=$PWD/src python -m pytest tests/test_web.py -q`.
+- A test that reaches the `chrome` or `chrome_path` fixture of `tests/conftest.py` starts a real Chrome. Find the files with `grep -lE "\bchrome(_path)?\b[,)]" tests/test_*.py`, and run them one at a time under the heavy lock: `lockf -k ~/.proofreel-heavy.lock env PYTHONPATH=$PWD/src python -m pytest tests/test_web.py -q`.
 
 ## Duplicates
 - Unused imports and names: `ruff check --select F401,F811,F841 src tools tests`. ruff is not a dependency (`pyproject.toml` has no config, the venv has none): use one on PATH.
@@ -16,7 +16,7 @@ Files in `src/proofreel/`. Grep by job before you add a helper.
 
 | Job | Owner |
 |---|---|
-| Text matching on a screen, OCR reads (`find`, `wait_for`, `read_text`) | `screen.py` |
+| Text matching on a screen and OCR reads | `screen.py` |
 | A browser screen: clicks, keys, page text over DevTools | `cdp.py` |
 | Finding, starting, and stopping Chrome | `chrome.py` |
 | The session folder format (`session.json`, `events.jsonl`) | `session.py` |
@@ -34,7 +34,7 @@ Files in `src/proofreel/`. Grep by job before you add a helper.
 
 ## Bar
 Proofreel is a CLI that records long runs, on a Mac (VMs, headless Chrome) and in CI (about 2 minutes for three journeys, [docs/ci.md](../docs/ci.md)). The questions of the skill, here:
-- **Disk.** A recording writes up to 24 frames a second, so a session grows with the length of the run (the raw frames go after the render unless `--keep-frames`). Each folder that only grows (sessions, inbox pages, VM states, leaked run VMs) needs its age rule in `cleanup.py`, and a run that ends badly must not leave one behind.
+- **Disk.** A recording writes frames for as long as it runs (`--fps`, default 30), so a session grows with the length of the run (the raw frames go after the render unless `--keep-frames`). Each folder that only grows (sessions, inbox pages, VM states, leaked run VMs) needs its age rule in `cleanup.py`, and a run that ends badly must not leave one behind.
 - **Long recordings.** The video fits about 30 s however long the run was. Ask what a change costs for each frame, and for a run of an hour.
 - **Flaky hosts.** A VM boots slowly, a VNC server sends nothing while the screen is still, Chrome dies, a killed proofreel leaves a Chrome or a VM, two agents record at once. Wait for a condition with a limit; a sleep that hides a race is a workaround.
 - **A failed read becoming a pass.** An empty OCR read, a screen that did not answer, a missing frame, and a journey with no checks are never `works`. A change that touches a verdict, a check, or `redact.py` needs a test for the failed read.

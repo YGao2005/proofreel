@@ -26,7 +26,7 @@ git worktree add ../proofreel-wt/<branch> -b <branch> origin/main
 
 ## Test
 
-Setup is in [README.md](README.md#development). Run the files your change can affect, from your worktree:
+Setup is in [README.md](README.md#development): do it once, in the checkout that owns the virtualenv. Never run `pip install -e` from another worktree: it points the shared install at that worktree. `python` below is that virtualenv's Python; in a worktree without a `.venv`, use its full path. Run the files your change can affect, from your worktree:
 
 ```bash
 PYTHONPATH=$PWD/src python -m pytest tests/test_screen.py -q
