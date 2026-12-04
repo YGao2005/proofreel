@@ -648,7 +648,7 @@ def vm(a):
                 raise Problem("Give --flow, --condition, or both.")
             values = dict(v.split("=", 1) for v in a.set)
             system = vms.state_info(a.parent)["os"]
-            applied = [conditions.record(name, values, system, recording=False) for name in a.condition]
+            applied = [conditions.record(name, values, system, recording=False, shared=True) for name in a.condition]
             run = vms.up(a.parent, warmable=a.warm)
             for each in applied:
                 conditions.apply(run, each)

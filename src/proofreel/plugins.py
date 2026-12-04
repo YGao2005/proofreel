@@ -112,9 +112,13 @@ def spec(item):
     return name, dict(pair.split("=", 1) for pair in pairs.split(",") if pair)
 
 
-def resolve(info, given, system=""):
+def resolve(info, given, system="", shared=False):
     """The plugin's values: the given ones, else the picked profile's, else the defaults. A value with no default must
-    be given. A value that `system` leaves out (manifest [unapplied]) must not be given: it would do nothing."""
+    be given. A given value the plugin does not have is a problem, so a misspelled one cannot run under a value it
+    never had. A value that `system` leaves out (manifest [unapplied]) must not be given: it would do nothing.
+    shared: the values are for several plugins at once (vm build --set), so each keeps its own."""
+    if not shared and (unknown := [name for name in given if name not in info["values"]]):
+        raise Problem(f"{info['name']} has no value {unknown[0]!r}. Known: {', '.join(info['values']) or 'none'}.")
     if left := [name for name in info["unapplied"].get(system, []) if name in given]:
         raise Problem(f"{info['name']} on {system} does not apply {', '.join(left)}. "
                       f"Leave {'it' if len(left) == 1 else 'them'} out of the values.")

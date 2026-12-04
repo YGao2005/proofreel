@@ -81,7 +81,8 @@ A condition with a remove step (`removes` in its manifest) lasts one recording i
 <name>[:KEY=VALUE,...]`, or a flow line `condition <name>[:KEY=VALUE,...]`, applies it before the recorder starts.
 `stop` removes it and logs a check that it is gone. The remove is written to the run record before the apply, so a crash is undone at the next `start`. Its values go in
 `session.json` and in the page header. A condition can name sets of values in `[profiles]`: the value `profile`
-picks one, and a value that you give replaces the profile's. A condition can also name, in `[unapplied]`, the values that
+picks one, and a value that you give replaces the profile's. A value the condition does not have stops the run, so a
+misspelled one is not taken for the default. A condition can also name, in `[unapplied]`, the values that
 a system leaves out (`web = ["jitter", "loss"]`): the record keeps them in `unapplied`, the page header shows only the
 values that the system applies, and a value that you give for one of them is refused.
 

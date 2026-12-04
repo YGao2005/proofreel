@@ -126,8 +126,10 @@ def run(targets, load, play, execute, state=None, out=None, title=None, repeat=1
                         fields["title"] = json.loads((Path(session) / "run.json").read_text())["title"] + label
                     results = page.publish(session, out, **fields)
                 else:
+                    # The slug keeps the id readable but is not unique ("a (phone)" and "a-phone" slug the same), and a
+                    # run with the same id replaces the other on the page: the journey's number makes the id unique.
                     slug = re.sub(r"[^\w.-]+", "-", name).strip("-")
-                    run_id = f"{slug}-{stamp}" + (f"-{attempt}" if repeat > 1 else "")
+                    run_id = "-".join(filter(None, [slug, str(len(rows) + 1), stamp, str(attempt) if repeat > 1 else ""]))
                     results = page.add(out, page.stub(run_id, Path(flow.name).stem + label,
                                                       error or "The flow made no recording: add start and stop.", **fields))
                 new += results[3]

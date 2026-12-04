@@ -177,3 +177,26 @@ def test_a_journey_with_no_recording_and_a_condition_with_values_has_a_run_id_sa
     [run] = page.load_runs(tmp_path / "review")
     assert run["condition"] == given
     assert re.fullmatch(r"[\w.-]+", run["id"]), run["id"]
+
+
+def test_journeys_whose_names_slug_the_same_keep_a_run_each_on_the_page(tmp_path, web_flow):
+    _, execute = web_flow
+    for stem in ("a", "a-phone"):
+        (tmp_path / f"{stem}.flow").write_text("from web\ncheck cmd true\n")
+    _, rows = suite.run([tmp_path / "a.flow", tmp_path / "a-phone.flow"], lambda path: cli.load_flow(path, {}), cli.play,
+                        execute, out=tmp_path / "review", each_condition=["plain", "phone"], repeat=2)
+    names = [name for _, name, _ in rows]
+    assert names == ["a", "a (phone)", "a-phone", "a-phone (phone)"]
+    shown = page.load_runs(tmp_path / "review")
+    assert len(shown) == 8
+    assert len({run["id"] for run in shown}) == 8
+    assert sorted({run["journey"] for run in shown}) == sorted(names)
+
+
+def test_a_misspelled_value_in_each_condition_stops_the_suite_before_a_vm_starts(tmp_path, web_flow):
+    started, execute = web_flow
+    for given in ("slow-network:latnecy=500ms", "phone:bogus=1"):
+        with pytest.raises(Problem, match="has no value"):
+            suite.run([tmp_path / "a.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute,
+                      out=tmp_path / "review", each_condition=["plain", given])
+    assert started == [] and not (tmp_path / "review").exists()
