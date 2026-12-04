@@ -76,7 +76,7 @@ def watch(idle):
     stopped(address, "The browser closed. Start it again: proofreel vm up web." if closed else
             f"The browser stopped after {minutes} with no proofreel command. Start it again: proofreel vm up web.")
     chrome.note(reason(pid, closed, gone, pidfile_age, beat_age, idle))
-    chrome.quit_chrome()
+    chrome.quit_chrome(flush=False)  # WHY: the profile goes next, so Chrome has nothing to write.
     shutil.rmtree(chrome.folder(vm.MACHINE), ignore_errors=True)
     chrome.beat().unlink(missing_ok=True)
 
