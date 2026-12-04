@@ -288,7 +288,6 @@ def acme_server():
 
 
 def test_a_check_for_data_that_an_earlier_run_saved_passes_on_a_broken_save_and_run_makes_it_fail(runs, tmp_path, monkeypatch):
-    from pathlib import Path
     server, acme = acme_server()
     url = f"http://127.0.0.1:{server.server_port}"
     old = tmp_path / "old.flow"
