@@ -390,7 +390,8 @@ def wait_for(screen, text, seconds, present=True, within=None):
     def look():
         found = find(screen, text, within)
         if not present and not found and isinstance(found, Fallback):
-            raise _failed(f"Apple Vision failed ({found.why})", f'a read by Tesseract cannot show that "{text}" is gone (give it seconds, to wait for Vision)')
+            raise _failed(f"Apple Vision failed ({found.why})", f'a read by Tesseract cannot show that "{text}" is gone'
+                          + ("" if seconds else " (give it seconds, to wait for Vision)"))
         return found
     return poll(look, seconds, present)
 
