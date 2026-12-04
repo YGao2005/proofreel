@@ -43,4 +43,8 @@ CI runs the full suite (`pytest -q`) and the JS checks ([test.yml](.github/workf
 1. Bump `__version__` in `src/proofreel/__init__.py`.
 2. Run `python tools/changelog.py release X.Y.Z` and read the new section of `CHANGELOG.md`.
 3. Open that as one pull request titled `X.Y.Z: ...`.
-4. After it merges, publish a GitHub release tagged `vX.Y.Z`. [release.yml](.github/workflows/release.yml) publishes to PyPI when a release is published, and refuses a tag that differs from `__version__`. A published version cannot be taken back: publish only when the maintainer asks.
+4. After it merges, publish a GitHub release tagged `vX.Y.Z`. [release.yml](.github/workflows/release.yml) publishes to PyPI when a release is published, and refuses a tag that differs from `__version__`. A published version cannot be taken back: publish only when the maintainer asks. Wait for the `test` run on the merge commit first, because the release workflow runs no tests. The command, with the notes saved from the `## X.Y.Z` section of `CHANGELOG.md` (`--target` takes a branch or the full SHA, not a short one):
+
+   ```bash
+   gh release create vX.Y.Z --target "$(git rev-parse origin/main)" --title X.Y.Z --notes-file notes.md
+   ```
