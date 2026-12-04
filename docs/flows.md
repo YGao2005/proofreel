@@ -25,7 +25,8 @@ does now and then on a busy Mac, proofreel reads that screen with Tesseract if i
 `check` or `wait-text` that rests on that read says so. Without Tesseract, that read is an error and never an empty
 screen: a `wait-text` or a `check` waits and reads again. Tesseract misses text that Vision reads, small text most of
 all, so a read by Tesseract after Vision failed can show that text is on the screen and never that it is gone: a
-`check no-text` waits for Vision to read, and fails with "could not run" if it does not.
+`check no-text` passes only on a read by Vision. Give it seconds to wait for one (it waits 0 s unless told); without
+a read by Vision in that time it fails with "could not run".
 
 ## Flows
 

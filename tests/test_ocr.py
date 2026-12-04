@@ -175,7 +175,7 @@ def test_a_check_that_text_is_gone_passes_on_the_read_vision_made_after_a_failed
 
 def test_a_later_outage_is_no_different_from_the_first(readers, pane, session):
     readers([CRASH, [], CRASH], tesseract=[[]])
-    assert cli.run_check(said("check", "no-text", "Error", "0"), pane) == 0
+    assert cli.run_check(said("check", "no-text", "Error", "3"), pane) == 0
     assert cli.run_check(said("check", "no-text", "Error", "3"), pane) == 1
     [first, second] = details(session)
     assert first == (True, "") and not second[0] and "could not run" in second[1]
