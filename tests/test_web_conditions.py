@@ -144,7 +144,7 @@ def test_each_condition_runs_each_flow_once_for_each_condition_as_its_own_journe
 
 def test_a_condition_value_with_commas_passes_through_each_condition_intact(tmp_path, web_flow):
     started, execute = web_flow
-    given = "slow-network:latency=500ms,loss=1%"
+    given = "slow-network:latency=500ms,rate=1mbit"
     _, rows = suite.run([tmp_path / "a.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute,
                         out=tmp_path / "review", each_condition=["plain", given])
     assert [name for _, name, _ in rows] == ["a", f"a ({given})"]
@@ -163,15 +163,15 @@ def test_suite_takes_each_condition_once_for_each_condition_and_does_not_split_o
 
     monkeypatch.setattr(suite, "run", fake_run)
     monkeypatch.setattr(cli, "published", lambda *result: "published")
-    cli.command(["suite", "flows", "--each-condition", "plain", "--each-condition", "slow-network:latency=500ms,loss=1%"])
+    cli.command(["suite", "flows", "--each-condition", "plain", "--each-condition", "slow-network:latency=500ms,rate=1mbit"])
     cli.command(["suite", "flows"])
-    assert seen == [["plain", "slow-network:latency=500ms,loss=1%"], []]
+    assert seen == [["plain", "slow-network:latency=500ms,rate=1mbit"], []]
 
 
 def test_a_journey_with_no_recording_and_a_condition_with_values_has_a_run_id_safe_in_a_path_and_a_url(tmp_path, web_flow):
     _, execute = web_flow
     (tmp_path / "b.flow").write_text("from web\ncheck cmd true\n")
-    given = "slow-network:latency=500ms,loss=1%"
+    given = "slow-network:latency=500ms,rate=1mbit"
     suite.run([tmp_path / "b.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute, out=tmp_path / "review",
               each_condition=[given])
     [run] = page.load_runs(tmp_path / "review")
