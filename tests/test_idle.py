@@ -172,3 +172,16 @@ def test_a_watchdog_whose_line_cannot_be_written_still_ends_the_browser(watched,
     assert quit_calls == [True]
     assert not chrome.folder(vm.MACHINE).exists() and not chrome.beat().exists()
     assert json.loads(vm.CURRENT.read_text())["stopped"].startswith("The browser stopped after 3 s with no proofreel command.")
+
+
+def test_ending_a_chrome_that_the_watchdog_ends_at_the_same_time_is_no_error(home, monkeypatch):
+    """The caller of quit_chrome (vm down, a test's teardown) and the watchdog end the same Chrome. The one that
+    removes the pid file first must not make the other fail: a CI run ended with FileNotFoundError at teardown."""
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    chrome.FOLDER.mkdir(parents=True)
+    chrome.pidfile().write_text(f"{gone.pid} cdp://127.0.0.1:9")
+    chrome.beat().touch()
+    monkeypatch.setattr(chrome, "end_helpers", lambda: (chrome.pidfile().unlink(), chrome.beat().unlink()))
+    chrome.quit_chrome()
+    assert not chrome.pidfile().exists() and not chrome.beat().exists()

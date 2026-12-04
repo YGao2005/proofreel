@@ -1,0 +1,1 @@
+- **Fix:** `vm down` (and the end of a run) failed with `FileNotFoundError` on the pid file of the browser when the idle watchdog ended the same browser at the same moment. The one that is second now has nothing left to do, and no error.
