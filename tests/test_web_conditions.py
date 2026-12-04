@@ -1,6 +1,7 @@
 import http.server
 import itertools
 import json
+import re
 import threading
 import time
 
@@ -99,7 +100,9 @@ def test_the_slow_network_profile_becomes_latency_and_bytes_a_second():
         emulation.slow_network({"latency": "fast", "rate": "1mbit"})
 
 
-def test_each_condition_runs_each_flow_once_for_each_condition_as_its_own_journey(home, tmp_path, monkeypatch, alive):
+@pytest.fixture
+def web_flow(home, tmp_path, monkeypatch, alive):
+    """A flow on a fake web VM, and the arguments of each `start` that a suite runs from it."""
     (tmp_path / "a.flow").write_text("from web\nstart a --title 'A page'\ncheck cmd true\nstop\n")
     started = []
 
@@ -117,6 +120,11 @@ def test_each_condition_runs_each_flow_once_for_each_condition_as_its_own_journe
             return None
         return 0
 
+    return started, execute
+
+
+def test_each_condition_runs_each_flow_once_for_each_condition_as_its_own_journey(tmp_path, web_flow):
+    started, execute = web_flow
     out = tmp_path / "review"
     _, rows = suite.run([tmp_path / "a.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute,
                         out=out, each_condition=["plain", "phone", "dark"])
@@ -132,3 +140,63 @@ def test_each_condition_runs_each_flow_once_for_each_condition_as_its_own_journe
     with pytest.raises(Problem, match="works on macos"):
         suite.run([tmp_path / "a.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute, out=out,
                   each_condition=["no-microphone"])
+
+
+def test_a_condition_value_with_commas_passes_through_each_condition_intact(tmp_path, web_flow):
+    started, execute = web_flow
+    given = "slow-network:latency=500ms,rate=1mbit"
+    _, rows = suite.run([tmp_path / "a.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute,
+                        out=tmp_path / "review", each_condition=["plain", given])
+    assert [name for _, name, _ in rows] == ["a", f"a ({given})"]
+    assert [[w for w in words if w.startswith("--condition")] for words in started] == [[], [f"--condition={given}"]]
+    with pytest.raises(Problem, match="repeat the flag"):
+        suite.run([tmp_path / "a.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute,
+                  out=tmp_path / "list", each_condition=["plain,phone"])
+
+
+def test_suite_takes_each_condition_once_for_each_condition_and_does_not_split_on_commas(home, tmp_path, monkeypatch):
+    seen = []
+
+    def fake_run(targets, load, play, execute, state=None, out=None, title=None, repeat=1, each_condition=()):
+        seen.append(each_condition)
+        return (tmp_path / "review" / "index.html", [], [], []), []
+
+    monkeypatch.setattr(suite, "run", fake_run)
+    monkeypatch.setattr(cli, "published", lambda *result: "published")
+    cli.command(["suite", "flows", "--each-condition", "plain", "--each-condition", "slow-network:latency=500ms,rate=1mbit"])
+    cli.command(["suite", "flows"])
+    assert seen == [["plain", "slow-network:latency=500ms,rate=1mbit"], []]
+
+
+def test_a_journey_with_no_recording_and_a_condition_with_values_has_a_run_id_safe_in_a_path_and_a_url(tmp_path, web_flow):
+    _, execute = web_flow
+    (tmp_path / "b.flow").write_text("from web\ncheck cmd true\n")
+    given = "slow-network:latency=500ms,rate=1mbit"
+    suite.run([tmp_path / "b.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute, out=tmp_path / "review",
+              each_condition=[given])
+    [run] = page.load_runs(tmp_path / "review")
+    assert run["condition"] == given
+    assert re.fullmatch(r"[\w.-]+", run["id"]), run["id"]
+
+
+def test_journeys_whose_names_slug_the_same_keep_a_run_each_on_the_page(tmp_path, web_flow):
+    _, execute = web_flow
+    for stem in ("a", "a-phone"):
+        (tmp_path / f"{stem}.flow").write_text("from web\ncheck cmd true\n")
+    _, rows = suite.run([tmp_path / "a.flow", tmp_path / "a-phone.flow"], lambda path: cli.load_flow(path, {}), cli.play,
+                        execute, out=tmp_path / "review", each_condition=["plain", "phone"], repeat=2)
+    names = [name for _, name, _ in rows]
+    assert names == ["a", "a (phone)", "a-phone", "a-phone (phone)"]
+    shown = page.load_runs(tmp_path / "review")
+    assert len(shown) == 8
+    assert len({run["id"] for run in shown}) == 8
+    assert sorted({run["journey"] for run in shown}) == sorted(names)
+
+
+def test_a_misspelled_value_in_each_condition_stops_the_suite_before_a_vm_starts(tmp_path, web_flow):
+    started, execute = web_flow
+    for given in ("slow-network:latnecy=500ms", "phone:bogus=1"):
+        with pytest.raises(Problem, match="has no value"):
+            suite.run([tmp_path / "a.flow"], lambda path: cli.load_flow(path, {}), cli.play, execute,
+                      out=tmp_path / "review", each_condition=["plain", given])
+    assert started == [] and not (tmp_path / "review").exists()

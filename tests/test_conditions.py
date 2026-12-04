@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from proofreel import Problem, cli, conditions, crash, flow, plugins, vm
+from proofreel import Problem, cli, conditions, crash, flow, plugins, probes, vm
 
 
 def write_condition(folder, folder_name="fake-thing", **fields):
@@ -49,9 +49,35 @@ def test_a_condition_refuses_a_run_vm_of_another_system():
 
 def test_values_take_the_default_and_a_value_with_no_default_is_required(tmp_path):
     info = plugins.manifest("condition", write_condition(tmp_path, values={"RATE": "24000", "DMG": ""}))
-    assert plugins.resolve(info, {"DMG": "/x.dmg", "OTHER": "1"}) == {"RATE": "24000", "DMG": "/x.dmg"}
+    assert plugins.resolve(info, {"DMG": "/x.dmg"}) == {"RATE": "24000", "DMG": "/x.dmg"}
     with pytest.raises(Problem, match="DMG"):
         plugins.resolve(info, {})
+
+
+def test_a_value_the_plugin_does_not_have_stops_the_run_instead_of_being_dropped(tmp_path):
+    info = plugins.manifest("condition", write_condition(tmp_path, values={"RATE": "24000", "DMG": ""}))
+    with pytest.raises(Problem, match=r"fake-thing has no value 'RATTE'. Known: RATE, DMG."):
+        plugins.resolve(info, {"DMG": "/x.dmg", "RATTE": "1"})
+    # Values given for several plugins at once hold keys of the others.
+    assert plugins.resolve(info, {"DMG": "/x.dmg", "OTHER": "1"}, shared=True) == {"RATE": "24000", "DMG": "/x.dmg"}
+    # Every way to give values for one condition or probe reaches the same check.
+    for route in (lambda: conditions.record(*plugins.spec("slow-network:latnecy=500ms"), "web", recording=True),
+                  lambda: conditions.record(*plugins.spec("phone:bogus=1"), "web", recording=True),
+                  lambda: conditions.split(["slow-network:latnecy=500ms"], "web"),
+                  lambda: probes.select(["none", "host-load:bogus=1"], {"os": "linux"})):
+        with pytest.raises(Problem, match="has no value"):
+            route()
+
+
+def test_vm_build_gives_every_condition_the_same_set_values_and_each_takes_its_own(home, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli.vms, "state_info", lambda name: {"os": "macos"})
+    monkeypatch.setattr(cli.vms, "up", lambda *args, **kwargs: "run")
+    monkeypatch.setattr(cli.vms, "save", lambda *args, **kwargs: seen.append(kwargs["conditions"]))
+    monkeypatch.setattr(cli.conditions, "apply", lambda run, record: None)
+    cli.command(["vm", "build", "offline-dmg", "--from", "macos-26", "--condition", "offline", "--condition", "run-from-dmg",
+                 "--set", "DMG=MyApp.dmg"])
+    assert [(c["name"], c["values"]) for c in seen[0]] == [("offline", {}), ("run-from-dmg", {"DMG": "MyApp.dmg"})]
 
 
 def test_a_flow_names_its_conditions_and_a_state_must_have_them(tmp_path):
