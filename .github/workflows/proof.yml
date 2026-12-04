@@ -9,6 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The Chrome start that fails (#103, #116) is the first one of its job: test_idle.py is the first test file that
+      # starts one, and `search` the first flow. This starts Chrome twice before the tests and logs how long each start took.
+      - name: Start Chrome twice, and time both
+        continue-on-error: true
+        run: |
+          for start in 1 2; do
+            ( time timeout 120 google-chrome --headless=new --no-sandbox --disable-gpu --dump-dom about:blank > /dev/null ) 2>&1 | grep real | sed "s/^/start $start: /"
+          done
       - uses: ./
         with:
           flows: examples/acme-notes/flows
