@@ -1,1 +1,1 @@
-- **Fix:** `vm down` (and the end of a run) failed with `FileNotFoundError` on the pid file of the browser when the idle watchdog ended the same browser at the same moment. The one that is second now has nothing left to do, and no error.
+- **Fix:** `vm down` (and the end of a run) failed with `FileNotFoundError` on the pid file of the browser when the idle watchdog ended the same browser at the same moment, and the watchdog itself stopped with the same error when `vm down` removed the pid file while it read it. Whichever comes second now has nothing left to do, and no error.

@@ -185,3 +185,12 @@ def test_ending_a_chrome_that_the_watchdog_ends_at_the_same_time_is_no_error(hom
     monkeypatch.setattr(chrome, "end_helpers", lambda: (chrome.pidfile().unlink(), chrome.beat().unlink()))
     chrome.quit_chrome()
     assert not chrome.pidfile().exists() and not chrome.beat().exists()
+
+
+def test_a_watchdog_whose_pid_file_goes_while_it_reads_the_times_leaves_without_error(watched, monkeypatch):
+    """The pid file can go between the watchdog's check of it and its read of its age (vm down, or a newer run)."""
+    _, seen = watched
+    monkeypatch.setattr(idle.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(idle, "alive", lambda pid: chrome.pidfile().unlink() or True)
+    idle.watch(3)
+    assert seen == []
