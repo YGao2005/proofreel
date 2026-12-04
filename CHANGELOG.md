@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Fix:** a plan page stayed on "Laying out the states…" when a side state had no `anchor` and its parent held the whole flow: the layout threw "No column for …". Such a state now hangs under the main step it comes from (the nearest main state or decision before it), as the design rules say. If the layout fails for another reason, the page says why instead of waiting.
+- **Plan check:** a plan with a state the person sees and no `screens.js` now fails the new `screens` gate. Before, the page drew every such state as an empty card, and a reviewer read the plan as broken.
 
 ## 1.6.1
 

@@ -2,6 +2,7 @@
 design and not the holes. Each problem is {gate, id, problem}."""
 
 import re
+from pathlib import Path
 
 from . import Problem, plan
 
@@ -16,7 +17,18 @@ def check(folder):
         machine = plan.load(folder)
     except Problem as problem:
         return [{"gate": "format", "id": "machine.json", "problem": str(problem)}]
-    return problems(machine)
+    return problems(machine) + screens(folder, machine)
+
+
+def screens(folder, machine):
+    """A state the person sees and no screens.js: the page draws its card empty, and a reviewer reads that as broken."""
+    seen = [s["id"] for s in machine["states"] if s.get("sees") and s.get("kind", "atomic") == "atomic"
+            and s.get("shape") != "process"]
+    if not seen or (Path(folder) / "screens.js").is_file():
+        return []
+    return [{"gate": "screens", "id": "screens.js", "problem": f"{len(seen)} states the person sees ({', '.join(seen[:3])}"
+             f"{', ...' if len(seen) > 3 else ''}) have no mock screen, so the page shows them empty. Add screens.js "
+             "with a mock for each (docs/plan-format.md)."}]
 
 
 def summary(found):

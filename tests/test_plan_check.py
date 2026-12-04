@@ -132,6 +132,14 @@ def test_a_broken_copy_fails_its_gate(tmp_path, change, gate, text):
     assert any(p["gate"] == gate and text in p["problem"] for p in found), found
 
 
+def test_a_plan_with_screens_the_person_sees_needs_screens_js(tmp_path):
+    folder = folder_with(tmp_path, lambda m: None)
+    (folder / "screens.js").unlink()
+    found = plan_check.check(folder)
+    assert [p["gate"] for p in found] == ["screens"], found
+    assert "have no mock screen, so the page shows them empty" in found[0]["problem"]
+
+
 def test_a_plan_that_cannot_load_has_one_format_problem(tmp_path):
     found = plan_check.check(folder_with(tmp_path, lambda m: m.update(examples=[])))
     assert [p["gate"] for p in found] == ["format"] and "has no example" in found[0]["problem"]

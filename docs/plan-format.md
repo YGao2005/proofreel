@@ -158,4 +158,4 @@ page outside the inbox).
 
 `screens.js` defines `Screens.html(stateId, data)`, a mock screen for each state, made with the `Kit` helpers.
 `decisions.js` defines `DecisionInfo.of(decisionId)`, which can add `ctx` and `opts`: for each option, `sees`, `cost`,
-and a picture (`shot`). Without these files, the states show an empty screen, and the options show their text only.
+and a picture (`shot`). A plan with a state the person sees (`sees`) needs `screens.js`: `plan check` fails without it, because the page would show each such state as an empty card. Without `decisions.js`, the options show their text only.
