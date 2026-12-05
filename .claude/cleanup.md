@@ -6,7 +6,7 @@
 - A test that reaches the `chrome` or `chrome_path` fixture of `tests/conftest.py` starts a real Chrome. Find the files with `grep -lE "\bchrome(_path)?\b[,)]" tests/test_*.py`, and run them one at a time under the heavy lock: `lockf -k ~/.proofreel-heavy.lock env PYTHONPATH=$PWD/src python -m pytest tests/test_web.py -q`.
 
 ## Duplicates
-- Unused imports and names: `ruff check --select F401,F811,F841 src tools tests`. ruff is not a dependency (`pyproject.toml` has no config, the venv has none): use one on PATH.
+- Unused imports and names: `ruff check --select F401,F811,F841 src tools tests`. CI runs it ([test.yml](../.github/workflows/test.yml)). ruff is not a dependency (`pyproject.toml` has no config, the venv has none): use one on PATH.
 - Copies of code: `npx --yes jscpd@4.0.5 --min-lines 6 --min-tokens 50 --reporters console src` (Python, JS, CSS; needs network).
 - Functions that nothing else names: `for n in $(grep -rhoE "^ *def [A-Za-z][A-Za-z0-9_]+" src | awk '{print $2}' | sort -u); do [ "$(grep -rw "$n" src tests tools | wc -l)" -le 1 ] && echo "$n"; done`. The mitmproxy hooks (`http_connect`, `tls_failed_client`) and the `do_POST` handler are called by name from outside: not dead.
 - One fact twice (a literal, a list, a limit, a format): `grep -rn "<literal>" src docs tests tools skills`.

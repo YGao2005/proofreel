@@ -261,3 +261,10 @@ def test_the_test_job_runs_the_changelog_check():
     # to change fragments; without the step, nothing in CI would say so (changes/README.md).
     steps = (ROOT / ".github" / "workflows" / "test.yml").read_text()
     assert re.search(r"^\s*- run: python tools/changelog\.py check\s*$", steps, re.M)
+
+
+def test_the_test_job_runs_the_unused_names_check():
+    # WHY: the cleanup adapter names this rule set (F401 unused import, F811 a name defined twice, F841 an unused local).
+    # #150 found a dead `Guest.open` that a second one shadowed; without the step nothing in CI would say so.
+    steps = (ROOT / ".github" / "workflows" / "test.yml").read_text()
+    assert re.search(r"^\s*- run: pip install ruff && ruff check --select F401,F811,F841 src tools tests\s*$", steps, re.M)
