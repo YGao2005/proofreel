@@ -2,9 +2,12 @@
 
 An item is one JSON file in ~/.proofreel/inbox. `add` queues a proof page or a plan (docs/plans.md). The person
 decides in the inbox page, which a small server on 127.0.0.1 shows. `wait` and `check` read the decision from the file,
-so they need no server.
+so they need no server. An item with a flow key replaces the waiting item of the same flow, repo, and branch, and
+says what changed since the run before (changes.py).
 """
 
+import contextlib
+import fcntl
 import hmac
 import http.server
 import json
@@ -24,7 +27,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import HOME, Problem, __version__, page, plan, plan_check, session
+from . import HOME, Problem, __version__, changes, page, plan, plan_check, session
 
 FOLDER = HOME / "inbox"
 PORT = 8790
@@ -42,6 +45,10 @@ VERDICTS = ("approve", "approve_next", "needs_work", "reject")
 WORDS = {"kind": 12, "tag": 24, "label": 160, "text": 200, "heading": 120, "selector": 300, "hash": 80, "src": 300,
          "moment": 300}
 NUMBERS = ("x", "y", "w", "h", "t", "fx", "fy")
+
+
+class Replaced(Problem):
+    """The item that `wait` waits on was replaced by a newer run of its flow."""
 
 
 def url(port=PORT):
@@ -77,6 +84,15 @@ def save(item):
     page.atomic(path_of(item["id"]), json.dumps(item))
 
 
+@contextlib.contextmanager
+def locked():
+    """One writer of the items at a time: the agent's `add` and the person's decision run in two processes."""
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    with open(FOLDER / "items.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def items():
     """Every item, oldest first."""
     found = [json.loads(p.read_text()) for p in FOLDER.glob("*.json")] if FOLDER.exists() else []
@@ -98,8 +114,9 @@ def title_of(file):
     return (runs[-1].get("suite") or runs[-1])["title"] if runs else file.stem if file.name != "index.html" else file.parent.name
 
 
-def add(target, title=None, from_="", pr=None, on_approve=""):
-    """Queue a review page (a review folder, or an HTML file) or a plan (a folder with machine.json). Returns the item."""
+def add(target, title=None, from_="", pr=None, on_approve="", flow=""):
+    """Queue a review page (a review folder, or an HTML file) or a plan (a folder with machine.json). Returns the item.
+    With a flow key, the item replaces the waiting item of the same flow in this repo and branch (see follow)."""
     file = Path(target).resolve()
     if plan.is_plan(file):
         title = title or plan.load(file)["title"]
@@ -107,14 +124,14 @@ def add(target, title=None, from_="", pr=None, on_approve=""):
             raise Problem(f"The plan check found {len(found)} problem{'s' * (len(found) > 1)}; run `proofreel plan check {target}`")
         id = new_id(title)
         return enqueue({"id": id, "kind": "plan", "title": title, "page": str(keep_plan(file, id)), "source": str(file),
-                        "verdict": None, "answers": {}}, from_, pr, on_approve)
+                        "verdict": None, "answers": {}}, from_, pr, on_approve, flow)
     file = file / "index.html" if file.is_dir() else file
     if not file.is_file():
         raise Problem(f"{target} is not a review folder, a plan folder, or an HTML page.")
     title = title or title_of(file)
     id = new_id(title)
     return enqueue({"id": id, "title": title, "page": str(keep(file, id)), "source": str(file),
-                    "verdict": verdict_of(file.parent)}, from_, pr, on_approve)
+                    "verdict": verdict_of(file.parent)}, from_, pr, on_approve, flow)
 
 
 def new_id(title):
@@ -122,10 +139,55 @@ def new_id(title):
     return f"{slug}-{secrets.token_hex(2)}"
 
 
-def enqueue(item, from_, pr, on_approve):
+def enqueue(item, from_, pr, on_approve, flow):
     item = {**item, "from": from_, "pr": pr, "commit": session.revision(), "on_approve": on_approve,
-            "added": int(time.time()), **here()}
-    save(item)
+            "added": stamp(), **here(), **({"flow": flow} if flow else {})}
+    with locked():
+        item = follow(item) if flow else item
+        save(item)
+    return item
+
+
+def follow(item):
+    """The new run of a flow: it replaces each waiting item of the same flow, repo, and branch, and links the newest
+    item of the flow as previous, decided or not, with what changed since it. Another branch is another agent's work:
+    its wait must not end on this run."""
+    same = [i for i in items() if (i.get("flow"), i["repo"], i["branch"]) == (item["flow"], item["repo"], item["branch"])]
+    if not same:
+        return item
+    item = {**item, "previous": same[-1]["id"], "changes": compare(same[-1], item)}
+    for old in same:
+        if not old.get("decision") and not old.get("superseded_by"):
+            save({**old, "superseded_by": item["id"], "superseded_at": int(time.time())})
+    return item
+
+
+def compare(before, after):
+    """What changed from the page of one item to the page of the next, or None when a page has no steps."""
+    return changes.between(changes.steps(Path(before["page"]).parent), changes.steps(Path(after["page"]).parent))
+
+
+def supersede(old_id, new_id):
+    """Replace a waiting item by hand with a newer one, such as one queued before flow keys. Returns the new item."""
+    with locked():
+        old, new = load(old_id), load(new_id)
+        if old_id == new_id:
+            raise Problem("An item cannot replace itself.")
+        for i in (old, new):
+            if i.get("superseded_by"):
+                raise Problem(f"{i['id']} was replaced by {i['superseded_by']} already.")
+        if old.get("decision"):
+            raise Problem(f"{old_id} has a decision. Only a waiting item can be replaced.")
+        new = {**({"flow": old["flow"]} if old.get("flow") else {}), **new, "previous": old_id, "changes": compare(old, new)}
+        save({**old, "superseded_by": new_id, "superseded_at": int(time.time())})
+        save(new)
+    return new
+
+
+def newest(item):
+    """The item that replaced this one last, following the chain of replacements."""
+    while item.get("superseded_by"):
+        item = load(item["superseded_by"])
     return item
 
 
@@ -168,20 +230,21 @@ def clean(raw):
 
 def set_comments(id, comments):
     """Replace the comments of an item that waits for a decision. Returns the item."""
-    item = load(id)
-    if item.get("decision"):
-        raise Problem(f"{id} has a decision already. Undo it to change the comments.")
-    if not isinstance(comments, list) or len(comments) > MAX_COMMENTS:
-        raise Problem(f"An item takes at most {MAX_COMMENTS} comments.")
-    kept = []
-    for c in comments:
-        text = str(c.get("text", "")).strip()[:MAX_COMMENT] if isinstance(c, dict) else ""
-        if text:
-            at = c.get("at")
-            kept.append({"n": len(kept) + 1, "text": text, "anchor": clean(c.get("anchor")),
-                         "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < 1e11 else int(time.time())})
-    item = {**item, "comments": kept}
-    save(item)
+    with locked():
+        item = load(id)
+        if item.get("decision"):
+            raise Problem(f"{id} has a decision already. Undo it to change the comments.")
+        if not isinstance(comments, list) or len(comments) > MAX_COMMENTS:
+            raise Problem(f"An item takes at most {MAX_COMMENTS} comments.")
+        kept = []
+        for c in comments:
+            text = str(c.get("text", "")).strip()[:MAX_COMMENT] if isinstance(c, dict) else ""
+            if text:
+                at = c.get("at")
+                kept.append({"n": len(kept) + 1, "text": text, "anchor": clean(c.get("anchor")),
+                             "at": at if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < 1e11 else int(time.time())})
+        item = {**item, "comments": kept}
+        save(item)
     return item
 
 
@@ -235,18 +298,22 @@ def stamp():
 
 def decide(id, verdict, text="", drafts=None):
     """Record the decision of the person, with the comments on the page. Returns the item. Problem when it is not
-    valid or already made. drafts: for a plan, the note texts that the person typed and did not save."""
-    item, text = load(id), text.strip()
-    if verdict not in VERDICTS:
-        raise Problem(f"Unknown decision {verdict}.")
-    if item.get("decision"):
-        raise Problem(f"{id} has a decision already.")
-    if item.get("kind") == "plan":
-        return decide_plan(item, verdict, text, drafts or {})
-    if not text and (verdict == "approve_next" or verdict == "needs_work" and not item.get("comments")):
-        raise Problem("This decision needs a text.")
-    item = {**item, "decision": {"verdict": verdict, "text": message(item, verdict, text), "at": stamp()}}
-    save(item)
+    valid, already made, or the item was replaced. drafts: for a plan, the note texts that the person typed and did
+    not save."""
+    with locked():
+        item, text = load(id), text.strip()
+        if verdict not in VERDICTS:
+            raise Problem(f"Unknown decision {verdict}.")
+        if item.get("decision"):
+            raise Problem(f"{id} has a decision already.")
+        if item.get("superseded_by"):
+            raise Problem(f"{id} was replaced by {item['superseded_by']}, a newer run of its flow. Decide on that one.")
+        if item.get("kind") == "plan":
+            return decide_plan(item, verdict, text, drafts or {})
+        if not text and (verdict == "approve_next" or verdict == "needs_work" and not item.get("comments")):
+            raise Problem("This decision needs a text.")
+        item = {**item, "decision": {"verdict": verdict, "text": message(item, verdict, text), "at": stamp()}}
+        save(item)
     return item
 
 
@@ -265,25 +332,27 @@ def decide_plan(item, verdict, text, drafts):
 
 def answer(id, key, patch):
     """Save one answer of the person on a plan that waits. Returns the item."""
-    item = load(id)
-    if item.get("kind") != "plan":
-        raise Problem(f"{id} is not a plan.")
-    if item.get("decision"):
-        raise Problem("This plan has a decision. Undo it to change an answer.")
-    item = {**item, "answers": plan.answer(machine_of(item), item.get("answers", {}), key, patch)}
-    save(item)
+    with locked():
+        item = load(id)
+        if item.get("kind") != "plan":
+            raise Problem(f"{id} is not a plan.")
+        if item.get("decision"):
+            raise Problem("This plan has a decision. Undo it to change an answer.")
+        item = {**item, "answers": plan.answer(machine_of(item), item.get("answers", {}), key, patch)}
+        save(item)
     return item
 
 
 def undo(id):
     """Take back a decision that no agent has read. Returns the item."""
-    item = load(id)
-    if not item.get("decision"):
-        raise Problem(f"{id} has no decision.")
-    if item.get("picked"):
-        raise Problem(f"{item['from'] or 'The agent'} read it already. Tell it the change yourself.")
-    item = {k: v for k, v in item.items() if k != "decision"}
-    save(item)
+    with locked():
+        item = load(id)
+        if not item.get("decision"):
+            raise Problem(f"{id} has no decision.")
+        if item.get("picked"):
+            raise Problem(f"{item['from'] or 'The agent'} read it already. Tell it the change yourself.")
+        item = {k: v for k, v in item.items() if k != "decision"}
+        save(item)
     return item
 
 
@@ -300,9 +369,13 @@ def pick(item):
 
 
 def wait(id, timeout=None):
-    """The decision text of an item, once there is one. None when timeout seconds pass first."""
+    """The decision text of an item, once there is one. None when timeout seconds pass first. Replaced, at once, when
+    a newer run of its flow replaced it."""
     end = None if timeout is None else time.time() + timeout
     while not delivered(item := load(id)):
+        if item.get("superseded_by"):
+            new = newest(item)["id"]
+            raise Replaced(f"{id} was replaced by {new}, a newer run of the same flow. Now run: proofreel inbox wait {new}")
         if end is not None and time.time() >= end:
             return None
         time.sleep(POLL)
@@ -316,10 +389,11 @@ def check(only_here=False):
             and (not only_here or (i["repo"], i["branch"]) == (place["repo"], place["branch"]))]
 
 
-def listing():
-    return [f"{i['id']}  {'picked up' if i.get('picked') else 'decided' if i.get('decision') else 'waiting'}"
+def listing(replaced=False):
+    """One line for each item. A replaced item shows only with replaced."""
+    return [f"{i['id']}  {'superseded by ' + i['superseded_by'] if i.get('superseded_by') else 'picked up' if i.get('picked') else 'decided' if i.get('decision') else 'waiting'}"
             f"{', page cleaned up' if i.get('cleaned') else ''}  {'plan: ' if i.get('kind') == 'plan' else ''}{i['title']}  {i['from']}"
-            for i in items()]
+            for i in items() if replaced or not i.get("superseded_by")]
 
 
 def copy_of(item):
@@ -331,16 +405,23 @@ def copy_of(item):
     return copy
 
 
+def done(item):
+    """When nothing more happens to an item: its decision was read, or a newer run replaced it. None while it waits."""
+    if item.get("superseded_by"):
+        return item["superseded_at"]
+    return item["decision"]["at"] if item.get("decision") and item.get("picked") else None
+
+
 def stale(days):
-    """The items whose page copy can go: decided over `days` days ago (at least 1), and read by the agent."""
+    """The items whose page copy can go: done over `days` days ago (at least 1)."""
     cutoff = time.time() - max(days, 1) * 86400
-    return [i for i in items() if i.get("decision") and i.get("picked") and i["decision"]["at"] < cutoff
-            and copy_of(i) and (not i.get("cleaned") or copy_of(i).exists())]
+    return [i for i in items() if (at := done(i)) is not None and at < cutoff and copy_of(i)
+            and (not i.get("cleaned") or copy_of(i).exists())]
 
 
 def drop_page(item):
-    """Delete the page copy of an item and say so on it. The item keeps its decision and comments. A read item never
-    changes again (no undo, no comments, no second pick), so this write races with nothing."""
+    """Delete the page copy of an item and say so on it. The item keeps its decision and comments. A read or replaced
+    item never changes again (no undo, no comments, no second pick), so this write races with nothing."""
     if copy := copy_of(item):
         shutil.rmtree(copy, ignore_errors=True)
     save({**item, "cleaned": item.get("cleaned") or int(time.time())})
@@ -395,7 +476,9 @@ def document(secret):
 
 
 def public(item):
-    return {**{k: v for k, v in item.items() if k not in ("page", "source")}, "hold": HOLD,
+    """An item as the inbox page gets it. A replaced item leaves out what changed: the page shows only its successor."""
+    hidden = ("page", "source", "changes") if item.get("superseded_by") else ("page", "source")
+    return {**{k: v for k, v in item.items() if k not in hidden}, "hold": HOLD,
             "url": f"/item/{item['id']}/{Path(item['page']).name}"}
 
 
@@ -484,12 +567,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", ""))
             body = json.loads(self.rfile.read(size)) if 0 < size <= MAX_BODY else {}
-            with self.server.lock:
-                match self.path:
-                    case "/undo": item = undo(body["id"])
-                    case "/answer": item = answer(body["id"], str(body["key"]), dict(body["patch"]))
-                    case "/comments": item = set_comments(body["id"], body["comments"])
-                    case _: item = decide(body["id"], body["verdict"], str(body.get("text", "")), dict(body.get("notes") or {}))
+            match self.path:
+                case "/undo": item = undo(body["id"])
+                case "/answer": item = answer(body["id"], str(body["key"]), dict(body["patch"]))
+                case "/comments": item = set_comments(body["id"], body["comments"])
+                case _: item = decide(body["id"], body["verdict"], str(body.get("text", "")), dict(body.get("notes") or {}))
         except (ValueError, KeyError, TypeError):
             return self.reply(400, {"error": "Bad request."})
         except Problem as problem:
@@ -503,7 +585,7 @@ def server(port=PORT):
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     except OSError as error:
         raise Problem(f"The inbox port {port} is in use ({error.strerror}). Is the inbox running? `proofreel inbox stop` ends it.") from None
-    httpd.secret, httpd.lock, httpd.daemon_threads, httpd.hosts = token(), threading.Lock(), True, hosts()
+    httpd.secret, httpd.daemon_threads, httpd.hosts = token(), True, hosts()
     return httpd
 
 

@@ -25,6 +25,38 @@ The agent reads one of these texts:
 A plan folder (one with `machine.json`) is a plan item: the person answers its decisions on the page, and
 the agent reads them with the decision. See [Plans](plans.md).
 
+## Runs of one flow
+
+An agent that runs the same proof again after each fix gives it a flow key: `proofreel inbox add <folder> --flow
+sign-up`. Then the inbox holds one item for each flow, and the page says what changed since the run before.
+
+- The new item replaces the waiting item with the same flow key in the same repo and branch. Another branch is
+  another agent's work, so its items stay. The old item leaves the queue and
+  gets `superseded_by: <new id>`; its page copy stays, and goes like a page with a read decision (see
+  [Cleanup](#cleanup)). The new item gets `previous: <old id>`.
+- An item of the flow that has a decision stays as it is. The new item still links it as `previous`, so you see what
+  changed since the run you decided on.
+- `inbox wait` on a replaced item exits at once with code 3, and prints the id of the newest run of the flow and the
+  `wait` command for it. A decision on a replaced item is refused.
+- `inbox list` hides replaced items; `inbox list --all` shows them as `superseded by <id>`.
+- `inbox supersede <old id> --by <new id>` does the same by hand, for items queued without a flow key. The new item
+  takes the old item's flow key when it has none.
+
+The page of an item with a previous run starts with **What changed**: the steps added and removed, the steps whose
+verdict (Pass, Fail, Not checked), caption, facts, or picture changed, and a count such as `3 changed, 41 same`. Each
+changed step links to its place in the page. The steps that did not change are folded. `inbox add` prints the count
+too. Steps are matched by key:
+
+- A review folder gives the steps of its newest run, or of each journey of its newest suite run. A session folder
+  gives the steps of its run. A step's key is its
+  state and its text, so a step whose text changed shows as one removed and one added. Its facts are the texts of its
+  checks and waits, and its picture is compared by the hash of the shot file.
+- A page that proofreel did not make gives its steps in `steps.json` next to the page:
+  `{"steps": [{"key", "caption", "ok", "facts", "picture", "anchor"}]}`. `key`, `caption`, and `ok` (true, false, or
+  null for not checked) are required, and each key is used once. `facts` is any JSON value. `picture` is a hash of the
+  step's picture bytes; the inbox compares it as text. `anchor` is the id of the step's element in the page.
+- A page with neither says that it has no steps to compare.
+
 ## Comments on the page
 
 Press Comment (C) and click any part of the page: a heading, a line of text, a button, a point in a screenshot, or a
@@ -63,10 +95,11 @@ a later run in the same folder does not change it.
 
 ## Cleanup
 
-Thirty days after a decision that the agent has read, the inbox deletes its copy of the page. The item stays in Sent
-with its decision and comments, and says that the page was cleaned up. An item that waits, or whose decision no agent
-has read, keeps its page. Sessions (the raw recordings in `~/.proofreel/sessions`) go after 7 days; the review
-folders and the inbox have their own copies. A session that an item not yet picked up was queued from stays. A VM
+Thirty days after a decision that the agent has read, or after a newer run of its flow replaced the item, the inbox
+deletes its copy of the page. The item stays, with its decision and comments, and says that the page was cleaned up.
+An item that waits, or whose decision no agent has read, keeps its page. Sessions (the raw recordings in
+`~/.proofreel/sessions`) go after 7 days; the review folders and the inbox have their own copies. A session that such
+an item was queued from stays. A VM
 state made from another state goes after 7 days with no start or save, unless a state was made from it or a run VM
 runs from it; a state made with `vm base`, and a browser state, stay. A Tart run VM that leaked goes after 1 day (see
 [VM states](vm-states.md)).
@@ -102,9 +135,10 @@ The list of waiting items opens first. Tap an item to read it. The decision butt
 
 | Command | What it does |
 |---|---|
-| `inbox add <page or folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]` | Queue a page, or a plan folder. Prints the item id. |
-| `inbox wait <id> [--timeout S]` | Wait for the decision, print it, and exit (exit 2 on timeout). |
+| `inbox add <page or folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT] [--flow KEY]` | Queue a page, or a plan folder. Prints the item id. `--flow`: see [Runs of one flow](#runs-of-one-flow). |
+| `inbox supersede <old id> --by <new id>` | Replace a waiting item with a newer one by hand. |
+| `inbox wait <id> [--timeout S]` | Wait for the decision, print it, and exit (exit 2 on timeout, 3 when a newer run replaced the item). |
 | `inbox check [--here]` | Print the decisions that no agent has read (`--here`: this repo and branch). |
-| `inbox list` | Print the items and the open host names. |
+| `inbox list [--all]` | Print the items and the open host names (`--all`: also the replaced items). |
 | `inbox serve [--also HOST]...` | Run the server. With `--also`, save the host names and start it in the background. |
 | `inbox stop` | Stop the server. |

@@ -48,14 +48,18 @@
   render <session> [--plain] [--width W]                Make the video and page of a session again. A session is
                                                         its folder or its name in the sessions folder.
   publish <session> --out <dir>                         Add a run to a review folder: one page, every run, one URL.
-  inbox add <page, review folder, or plan folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT]
+  inbox add <page, review folder, or plan folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT] [--flow KEY]
                                                         Queue a review page, or a plan (a folder with machine.json),
                                                         in the local review inbox (http://127.0.0.1:8790); prints
-                                                        the item id.
-  inbox wait <id> [--timeout S] | check [--here] | list | serve [--also HOST]... | stop
+                                                        the item id. --flow: replace the waiting item of this flow
+                                                        in this repo and branch, and show what changed since the
+                                                        run before.
+  inbox supersede <old id> --by <new id>                Replace a waiting item with a newer one by hand.
+  inbox wait <id> [--timeout S] | check [--here] | list [--all] | serve [--also HOST]... | stop
                                                         `wait` blocks until the person decides, then prints the
-                                                        decision (exit 2 on timeout). `check` prints decisions not
-                                                        yet read (--here: this repo and branch). `serve --also HOST`
+                                                        decision (exit 2 on timeout, 3 when a newer run replaced
+                                                        the item). `check` prints decisions not yet read (--here:
+                                                        this repo and branch). `list --all` shows replaced items. `serve --also HOST`
                                                         also accepts that host name, for a private tunnel such as
                                                         `tailscale serve`; repeat it, or pass "" to close them all.
   plan check <folder>                                   The design gates of a plan folder (docs/plans.md): one line for each
@@ -335,27 +339,44 @@ def plan_command(a):
 
 def inbox_command(a):
     from . import cleanup, inbox
-    if a.action in ("add", "wait") and not a.target:
+    if a.action in ("add", "wait", "supersede") and not a.target:
         raise Problem(f"inbox {a.action} needs {'a review folder, plan folder, or HTML page' if a.action == 'add' else 'an item id'}.")
     match a.action:
         case "add":
-            item = inbox.add(a.target, a.title, a.source, a.pr, a.on_approve)
+            item = inbox.add(a.target, a.title, a.source, a.pr, a.on_approve, a.flow)
             inbox.ensure_server()
             cleanup.auto()
-            print(f"Added {item['id']}. The person decides at {inbox.url()}.\nNow run: proofreel inbox wait {item['id']}")
+            print(f"Added {item['id']}{since(item)}. The person decides at {inbox.url()}.\nNow run: proofreel inbox wait {item['id']}")
+        case "supersede":
+            if not a.by:
+                raise Problem("inbox supersede needs --by <new id>.")
+            item = inbox.supersede(a.target, a.by)
+            print(f"{a.target} is replaced by {item['id']}{since(item)}.")
         case "wait":
-            if (text := inbox.wait(a.target, a.timeout)) is None:
+            try:
+                text = inbox.wait(a.target, a.timeout)
+            except inbox.Replaced as replaced:
+                print(replaced)
+                return 3
+            if text is None:
                 print(f"No decision on {a.target} yet.", file=sys.stderr)
                 return 2
             print(text)
         case "check":
             print("\n".join(inbox.check(a.here)) or "No new decisions.")
         case "list":
-            print("\n".join(inbox.listing()) or "The inbox is empty.")
+            print("\n".join(inbox.listing(a.all)) or "The inbox is empty.")
             if extra := inbox.hosts():
                 print(f"Also open to: {', '.join(extra)}")
         case "serve": inbox.serve(a.also)
         case "stop": print("Stopped the inbox server." if inbox.stop() else "The inbox server does not run.")
+
+
+def since(item):
+    """What an item says about the run before it in its flow."""
+    if not item.get("previous"):
+        return ""
+    return f", after {item['previous']}" + (f" ({item['changes']['line']})" if item.get("changes") else "")
 
 
 def clean(a):
@@ -523,12 +544,15 @@ def parser():
     s.add_argument("session")
     s.add_argument("--out", required=True, help="the review folder; keep it the same for every run of this journey")
     s = sub.add_parser("inbox", help="the review inbox: queue a page, wait for the person's decision")
-    s.add_argument("action", nargs="?", default="list", choices=["add", "wait", "check", "list", "serve", "stop"])
-    s.add_argument("target", nargs="?", help="add: the review folder, HTML page, or plan folder; wait: the item id")
+    s.add_argument("action", nargs="?", default="list", choices=["add", "wait", "check", "list", "supersede", "serve", "stop"])
+    s.add_argument("target", nargs="?", help="add: the review folder, HTML page, or plan folder; wait: the item id; supersede: the old item id")
     s.add_argument("--title")
     s.add_argument("--from", dest="source", default="", help="your session or agent name")
     s.add_argument("--pr", type=int)
     s.add_argument("--on-approve", default="", help="what you do after an Approve")
+    s.add_argument("--flow", default="", help="add: a key for the flow this page proves; it replaces the waiting item of the same flow")
+    s.add_argument("--by", help="supersede: the new item id")
+    s.add_argument("--all", action="store_true", help="list: also the items a newer run replaced")
     s.add_argument("--timeout", type=float, help="wait: seconds to wait before exit 2")
     s.add_argument("--here", action="store_true", help="check: only this repo and branch")
     s.add_argument("--also", action="append", metavar="HOST", help='serve: also accept this host name, like a private tunnel (repeat it; "" closes them all)')

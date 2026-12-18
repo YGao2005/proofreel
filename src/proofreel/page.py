@@ -121,6 +121,32 @@ def load_runs(out):
     return [upgrade(run) for run in runs]
 
 
+def steps(run, state=lambda visit, step: visit["name"] if visit else ""):
+    """The steps of a run, one for each step event: {key, state, caption, ok, facts, shot, t}. The checks and waits
+    up to the next step or state are its facts, and their verdicts give ok (None with no checks). The key is the
+    step's state (as state(visit, caption) names it) and its caption, so the same step of two runs has the same key; a
+    repeat of a key gets -2."""
+    events, out, keys = run["events"], [], set()
+    marks = [e for e in events if e["kind"] in ("step", "state")]
+    for n, e in enumerate(marks):
+        if e["kind"] != "step":
+            continue
+        name = state(next((v for v in reversed(run["states"]) if v["t"] <= e["t"]), None), e["text"])
+        until = next((m["t"] for m in marks[n + 1:]), float("inf"))
+        within = [x for x in events if e["t"] <= x["t"] < until]
+        checks = [x for x in within if x["kind"] in ("check", "wait")]
+        verdicts = [x["ok"] for x in checks if "ok" in x]
+        slug = re.sub(r"[^a-z0-9]+", "-", e["text"].lower()).strip("-") or "step"
+        key = f"{name}/{slug}" if name else slug
+        while key in keys:
+            key += "-2"
+        keys.add(key)
+        out.append({"key": key, "state": name, "caption": e["text"], "ok": all(verdicts) if verdicts else None,
+                    "facts": [x["text"] for x in checks], "shot": next((x["shot"] for x in reversed(within) if x.get("shot")), None),
+                    "t": e["t"]})
+    return out
+
+
 def document(runs):
     data = json.dumps(runs).replace("</", "<\\/")
     title = html.escape((runs[-1].get("suite") or runs[-1])["title"])

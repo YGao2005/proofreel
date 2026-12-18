@@ -570,3 +570,106 @@ def test_the_person_comments_on_a_point_of_a_screenshot_and_it_goes_with_needs_w
     assert inbox.load(item["id"])["decision"]["text"] == (
         f"Needs work: see the comments.\n  Comments on {box / 'shots' / 'index.html'} (1):"
         '\n  1. Image shot.png, point x 200, y 100 of 800x400 (alt "The settings"; under "Settings"): Crop to the dialog')
+
+
+@pytest.fixture
+def repo(monkeypatch):
+    """The repo that `add` sees: a test sets place["repo"] to queue from another one."""
+    place = {"repo": "shop", "branch": "main"}
+    monkeypatch.setattr(inbox, "here", lambda: dict(place))
+    return place
+
+
+def run_of(box, flow="sign-up", **fields):
+    return inbox.add(box / "proof", "Sign up", "agent-1", None, "", flow, **fields)
+
+
+def test_a_new_run_of_a_flow_replaces_the_waiting_one_and_keeps_its_files(box, repo):
+    old = run_of(box)
+    new = run_of(box)
+    replaced = inbox.load(old["id"])
+    assert replaced["superseded_by"] == new["id"] and new["previous"] == old["id"]
+    assert Path(replaced["page"]).is_file()
+    assert "changes" not in inbox.public(replaced) and inbox.public(replaced)["superseded_by"] == new["id"]
+    assert [line.split()[0] for line in inbox.listing()] == [new["id"]]
+    assert f"{old['id']}  superseded by {new['id']}" in inbox.listing(replaced=True)[0]
+    with pytest.raises(Problem, match=f"replaced by {new['id']}"):
+        inbox.decide(old["id"], "approve")
+
+
+def test_a_decided_run_of_a_flow_stays_and_the_new_run_links_it(box, repo):
+    old = run_of(box)
+    inbox.decide(old["id"], "needs_work", "Fix the title")
+    new = run_of(box)
+    assert "superseded_by" not in inbox.load(old["id"]) and inbox.load(old["id"])["decision"]["verdict"] == "needs_work"
+    assert new["previous"] == old["id"] and not new.get("decision")
+    assert [line.split()[0] for line in inbox.listing()] == [old["id"], new["id"]]
+
+
+def test_the_same_flow_in_two_repos_and_items_without_a_flow_do_not_collide(box, repo):
+    mine = run_of(box)
+    repo["repo"] = "blog"
+    other = run_of(box)
+    plain = [queued(box), queued(box)]
+    assert "previous" not in other and not any(inbox.load(i["id"]).get("superseded_by") for i in [mine, other, *plain])
+    assert "previous" not in plain[1]
+
+
+def test_the_same_flow_on_another_branch_is_another_agents_work_and_stays(box, repo):
+    mine = run_of(box)
+    repo["branch"] = "fix-title"
+    other = run_of(box)
+    assert "previous" not in other and "superseded_by" not in inbox.load(mine["id"])
+
+
+def test_wait_on_a_replaced_item_names_the_newest_run_at_once(box, repo, capsys):
+    first = run_of(box)
+    run_of(box)
+    newest = run_of(box)
+    started = time.time()
+    with pytest.raises(inbox.Replaced, match=f"replaced by {newest['id']}.*proofreel inbox wait {newest['id']}"):
+        inbox.wait(first["id"], 5)
+    assert cli.command(["inbox", "wait", first["id"], "--timeout", "5"]) == 3
+    assert time.time() - started < 1
+    assert f"proofreel inbox wait {newest['id']}" in capsys.readouterr().out
+
+
+def test_supersede_by_hand_links_two_items_queued_without_a_flow(box, capsys):
+    old, new = queued(box), queued(box)
+    assert cli.command(["inbox", "supersede", old["id"], "--by", new["id"]]) is None
+    assert f"{old['id']} is replaced by {new['id']}" in capsys.readouterr().out
+    assert inbox.load(old["id"])["superseded_by"] == new["id"] and inbox.load(new["id"])["previous"] == old["id"]
+    with pytest.raises(Problem, match="already"):
+        inbox.supersede(old["id"], new["id"])
+    with pytest.raises(Problem, match="cannot replace itself"):
+        inbox.supersede(new["id"], new["id"])
+    decided = queued(box)
+    inbox.decide(decided["id"], "approve")
+    with pytest.raises(Problem, match="has a decision"):
+        inbox.supersede(decided["id"], new["id"])
+
+
+def test_a_replaced_items_page_is_cleaned_up_like_a_read_decision(box, repo):
+    old = run_of(box)
+    run_of(box)
+    inbox.save({**inbox.load(old["id"]), "superseded_at": time.time() - 31 * 86400})
+    assert [i["id"] for i in inbox.stale(30)] == [old["id"]]
+
+
+def test_the_inbox_shows_only_the_newest_run_of_a_flow_and_what_changed_with_links_into_the_page(box, repo, running, browser):
+    def proof(caption):
+        (box / "proof" / "steps.json").write_text(json.dumps({"steps": [
+            {"key": "form/open", "caption": "Open the form", "ok": True, "anchor": "open"},
+            {"key": "form/save", "caption": caption, "ok": True, "anchor": "save"}]}))
+        return run_of(box)
+    proof("Press Save")
+    new = proof("Press Save once")
+    read = lambda js: web.call("Runtime.evaluate", expression=js, returnByValue=True)["result"].get("value")
+    with screen.connect(browser["screen"]) as web:
+        web.open(f"http://127.0.0.1:{running.server_port}/")
+        assert screen.wait_for(web, "What changed", 10)
+        assert read("document.querySelector('[data-view=waiting] .n').textContent") == "1"
+        assert f"since {new['previous']}: 1 changed, 1 same" in read("document.querySelector('.changes summary').innerText")
+        read("document.querySelector('.changes a').click()")
+        assert read("document.querySelector('.main iframe').src").endswith("?comments#save")
+        assert read("document.querySelector('.changes details').open") is False
