@@ -2,8 +2,8 @@
 
 An item is one JSON file in ~/.proofreel/inbox. `add` queues a proof page or a plan (docs/plans.md). The person
 decides in the inbox page, which a small server on 127.0.0.1 shows. `wait` and `check` read the decision from the file,
-so they need no server. An item with a flow key replaces the waiting item of the same flow and repo, and says what
-changed since the run before (changes.py).
+so they need no server. An item with a flow key replaces the waiting item of the same flow, repo, and branch, and
+says what changed since the run before (changes.py).
 """
 
 import contextlib
@@ -116,7 +116,7 @@ def title_of(file):
 
 def add(target, title=None, from_="", pr=None, on_approve="", flow=""):
     """Queue a review page (a review folder, or an HTML file) or a plan (a folder with machine.json). Returns the item.
-    With a flow key, the item replaces the waiting item of the same flow in this repo (see follow)."""
+    With a flow key, the item replaces the waiting item of the same flow in this repo and branch (see follow)."""
     file = Path(target).resolve()
     if plan.is_plan(file):
         title = title or plan.load(file)["title"]
@@ -149,9 +149,10 @@ def enqueue(item, from_, pr, on_approve, flow):
 
 
 def follow(item):
-    """The new run of a flow: it replaces each waiting item of the same flow and repo, and links the newest item of the
-    flow as previous, decided or not, with what changed since it."""
-    same = [i for i in items() if i.get("flow") == item["flow"] and i["repo"] == item["repo"]]
+    """The new run of a flow: it replaces each waiting item of the same flow, repo, and branch, and links the newest
+    item of the flow as previous, decided or not, with what changed since it. Another branch is another agent's work:
+    its wait must not end on this run."""
+    same = [i for i in items() if (i.get("flow"), i["repo"], i["branch"]) == (item["flow"], item["repo"], item["branch"])]
     if not same:
         return item
     item = {**item, "previous": same[-1]["id"], "changes": compare(same[-1], item)}
@@ -475,7 +476,9 @@ def document(secret):
 
 
 def public(item):
-    return {**{k: v for k, v in item.items() if k not in ("page", "source")}, "hold": HOLD,
+    """An item as the inbox page gets it. A replaced item leaves out what changed: the page shows only its successor."""
+    hidden = ("page", "source", "changes") if item.get("superseded_by") else ("page", "source")
+    return {**{k: v for k, v in item.items() if k not in hidden}, "hold": HOLD,
             "url": f"/item/{item['id']}/{Path(item['page']).name}"}
 
 

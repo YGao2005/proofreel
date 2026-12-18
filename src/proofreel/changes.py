@@ -1,6 +1,7 @@
 """What changed between two runs of one flow: their steps, matched by key.
 
-A review folder gives the steps of its newest run, or of each journey of its newest suite run (page.steps). A page
+A review folder gives the steps of its newest run, or of each journey of its newest suite run, and a session folder
+the steps of its run (page.steps). A page
 that proofreel did not make gives its steps in steps.json next to it (docs/inbox.md). A picture is compared by its
 content: a shot by the hash of its bytes, a steps.json step by the picture hash that the page wrote.
 """
@@ -20,7 +21,8 @@ def steps(folder):
     folder = Path(folder)
     if (folder / STEPS).is_file():
         return given(folder / STEPS)
-    runs = page.load_runs(folder)
+    session = folder / "run.json"
+    runs = page.load_runs(folder) or ([page.upgrade(json.loads(session.read_text()))] if session.is_file() else [])
     if not runs:
         return None
     suite = page.suite_of(runs[-1])

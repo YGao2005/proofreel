@@ -52,7 +52,8 @@
                                                         Queue a review page, or a plan (a folder with machine.json),
                                                         in the local review inbox (http://127.0.0.1:8790); prints
                                                         the item id. --flow: replace the waiting item of this flow
-                                                        in this repo, and show what changed since the run before.
+                                                        in this repo and branch, and show what changed since the
+                                                        run before.
   inbox supersede <old id> --by <new id>                Replace a waiting item with a newer one by hand.
   inbox wait <id> [--timeout S] | check [--here] | list [--all] | serve [--also HOST]... | stop
                                                         `wait` blocks until the person decides, then prints the

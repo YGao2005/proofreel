@@ -30,7 +30,8 @@ the agent reads them with the decision. See [Plans](plans.md).
 An agent that runs the same proof again after each fix gives it a flow key: `proofreel inbox add <folder> --flow
 sign-up`. Then the inbox holds one item for each flow, and the page says what changed since the run before.
 
-- The new item replaces the waiting item with the same flow key in the same repo. The old item leaves the queue and
+- The new item replaces the waiting item with the same flow key in the same repo and branch. Another branch is
+  another agent's work, so its items stay. The old item leaves the queue and
   gets `superseded_by: <new id>`; its page copy stays, and goes like a page with a read decision (see
   [Cleanup](#cleanup)). The new item gets `previous: <old id>`.
 - An item of the flow that has a decision stays as it is. The new item still links it as `previous`, so you see what
@@ -46,7 +47,8 @@ verdict (Pass, Fail, Not checked), caption, facts, or picture changed, and a cou
 changed step links to its place in the page. The steps that did not change are folded. `inbox add` prints the count
 too. Steps are matched by key:
 
-- A review folder gives the steps of its newest run, or of each journey of its newest suite run. A step's key is its
+- A review folder gives the steps of its newest run, or of each journey of its newest suite run. A session folder
+  gives the steps of its run. A step's key is its
   state and its text, so a step whose text changed shows as one removed and one added. Its facts are the texts of its
   checks and waits, and its picture is compared by the hash of the shot file.
 - A page that proofreel did not make gives its steps in `steps.json` next to the page:

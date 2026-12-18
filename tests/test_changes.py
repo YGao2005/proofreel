@@ -57,6 +57,17 @@ def test_a_page_proofreel_did_not_make_gives_its_steps_and_a_caption_change_show
         changes.steps(after)
 
 
+def test_a_session_folder_gives_the_steps_of_its_run(tmp_path):
+    folder = folder_of(tmp_path, "session", [("Press Save", True, "saved shows")])
+    run = json.loads((folder / "runs.json").read_text())["runs"][0]
+    (folder / "runs.json").unlink()
+    (folder / "run.json").write_text(json.dumps({**run, "base": ""}))
+    (folder / "shots").mkdir()
+    (folder / "shots" / "1.jpg").write_bytes(b"same picture")
+    found = changes.steps(folder)
+    assert list(found) == ["Form/press-save"] and found["Form/press-save"]["picture"] and found["Form/press-save"]["ok"] is True
+
+
 def test_a_page_with_no_steps_compares_to_nothing(tmp_path):
     (tmp_path / "plain").mkdir()
     assert changes.steps(tmp_path / "plain") is None

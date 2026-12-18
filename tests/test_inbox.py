@@ -590,6 +590,7 @@ def test_a_new_run_of_a_flow_replaces_the_waiting_one_and_keeps_its_files(box, r
     replaced = inbox.load(old["id"])
     assert replaced["superseded_by"] == new["id"] and new["previous"] == old["id"]
     assert Path(replaced["page"]).is_file()
+    assert "changes" not in inbox.public(replaced) and inbox.public(replaced)["superseded_by"] == new["id"]
     assert [line.split()[0] for line in inbox.listing()] == [new["id"]]
     assert f"{old['id']}  superseded by {new['id']}" in inbox.listing(replaced=True)[0]
     with pytest.raises(Problem, match=f"replaced by {new['id']}"):
@@ -612,6 +613,13 @@ def test_the_same_flow_in_two_repos_and_items_without_a_flow_do_not_collide(box,
     plain = [queued(box), queued(box)]
     assert "previous" not in other and not any(inbox.load(i["id"]).get("superseded_by") for i in [mine, other, *plain])
     assert "previous" not in plain[1]
+
+
+def test_the_same_flow_on_another_branch_is_another_agents_work_and_stays(box, repo):
+    mine = run_of(box)
+    repo["branch"] = "fix-title"
+    other = run_of(box)
+    assert "previous" not in other and "superseded_by" not in inbox.load(mine["id"])
 
 
 def test_wait_on_a_replaced_item_names_the_newest_run_at_once(box, repo, capsys):
