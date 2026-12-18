@@ -5,9 +5,9 @@ published to, and the inbox, keep their own copies of its page and video. A sess
 while an inbox item shows its page from it (an item queued before 1.4.1), or
 while an item that no agent has picked up yet was queued from it: its comments point the agent at files there.
 
-The page copy of an inbox item goes `inbox_days` (30) after the decision, once the agent has read the decision. The
-item stays in Sent, with its decision and comments, and says that its page was cleaned up. An item that waits, or
-whose decision no agent has read, keeps its page.
+The page copy of an inbox item goes `inbox_days` (30) after the decision, once the agent has read the decision, or
+after a newer run of its flow replaced it. The item stays, with its decision and comments, and says that its page was
+cleaned up. An item that waits, or whose decision no agent has read, keeps its page.
 
 A run VM that leaked goes after `RUN_VM_DAYS` (1): a Tart VM named <run>.vm that is stopped, that no run record
 names, and that nothing started or wrote to for a day (`tart.leaked`). `vm down` deletes the run VM of a run that
@@ -105,7 +105,7 @@ def run(days, inbox_days, state_days):
     freed."""
     queued = inbox.items()
     keep = [i["page"] for i in queued if i.get("page") and not inbox.copy_of(i)]
-    keep += [i["source"] for i in queued if i.get("source") and not i.get("picked")]
+    keep += [i["source"] for i in queued if i.get("source") and inbox.done(i) is None]
     freed = sum(size(f) for f in recording.old(days, keep=keep))
     sessions = recording.clean(days, keep=keep)
     items = inbox.stale(inbox_days)

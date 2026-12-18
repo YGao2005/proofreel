@@ -46,7 +46,9 @@ let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selecte
 // Comment mode: on or off, the open comment (a new pick, or a saved one by its number), and the list of comments.
 let commenting = false, draft = null, notesOpen = false;
 const drafts = {};
-const shown = () => view === "waiting" ? list.filter(i => !i.decision) : list.filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
+// A replaced item left the queue: a newer run of its flow took its place.
+const live = () => list.filter(i => !i.superseded_by);
+const shown = () => view === "waiting" ? live().filter(i => !i.decision) : live().filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
 const stateOf = i => i ? `${i.id} ${!!i.decision} ${!!i.picked} ${holding(i)} ${!!i.cleaned}` : "";
 const current = () => shown().find(i => i.id === selected);
 const frame = () => mainEl.querySelector("iframe");
@@ -54,7 +56,7 @@ const frame = () => mainEl.querySelector("iframe");
 function renderQueue() {
   document.querySelectorAll(".seg button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.view === view));
-    b.querySelector(".n").textContent = list.filter(i => !!i.decision === (b.dataset.view === "sent")).length;
+    b.querySelector(".n").textContent = live().filter(i => !!i.decision === (b.dataset.view === "sent")).length;
   });
   const rows = shown();
   el("#count").textContent = view === "waiting" ? rows.length : "";
@@ -101,7 +103,20 @@ function renderItem() {
       h("p", {}, "Change how long pages stay with ", h("code", { text: "proofreel clean --auto on --inbox-days N" }), ".")));
     return;
   }
-  mainEl.append(h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: `${i.url}?comments`, title: `${i.kind === "plan" ? "Plan" : "Review page"}: ${i.title}` }));
+  mainEl.append(...(i.previous ? [changesView(i)] : []), h("iframe", { sandbox: "allow-scripts", allow: "fullscreen", src: `${i.url}?comments`, title: `${i.kind === "plan" ? "Plan" : "Review page"}: ${i.title}` }));
+}
+
+// What changed since the run before of the same flow. A link moves the page in the frame to that step.
+function changesView(i) {
+  const c = i.changes;
+  if (!c) return h("p", { class: "changes" }, h("b", { text: "What changed" }), ` since ${i.previous}: the pages have no steps to compare.`);
+  const go = link => ev => { ev.preventDefault(); const f = frame(); if (f) f.src = `${i.url}?comments${link}`; };
+  const row = (s, what = "") => h("li", {}, s.link ? h("a", { href: s.link, onclick: go(s.link), text: s.caption }) : h("span", { text: s.caption }), what ? h("span", { class: "what", text: what }) : null);
+  const group = (title, steps, what = () => "") => steps.length ? [h("h3", { text: title }), h("ul", {}, steps.map(s => row(s, what(s))))] : null;
+  return h("details", { class: "changes", open: c.changed.length + c.added.length + c.removed.length > 0 },
+    h("summary", {}, h("b", { text: "What changed" }), ` since ${i.previous}: ${c.line}`),
+    group("Changed", c.changed, s => s.what.join(" · ")), group("Added", c.added), group("Removed", c.removed),
+    c.same.length ? h("details", {}, h("summary", { text: `${c.same.length} same` }), h("ul", {}, c.same.map(s => row(s)))) : null);
 }
 
 // A plan page runs in a sandboxed frame without the token: it sends its answers here, and this page saves them.
@@ -308,6 +323,8 @@ async function refresh() {
   const text = await (await fetch("/items", { cache: "no-store" })).text();
   const changed = text !== seen;
   if (changed) { seen = text; list = JSON.parse(text); }
+  // The person reads an item that a newer run replaced: show the newer run.
+  for (let i; (i = list.find(x => x.id === selected)) && i.superseded_by;) selected = i.superseded_by;
   if (!current()) selected = (shown()[0] || {}).id;
   if (stateOf(current()) !== drawn) renderItem();
   else {

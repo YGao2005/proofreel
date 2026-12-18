@@ -14,6 +14,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import Problem, plan_check
+from . import page as review
 
 ASSETS = resources.files("proofreel")
 FILES = ("machine.json", "screens.js", "decisions.js", "built.json")
@@ -145,31 +146,20 @@ def record(session, folder):
         raise Problem(f"{session} has no run.json. Run proofreel stop (or render) on it first.")
     run, machine = json.loads(run_file.read_text()), load(folder)
     states = {s["id"]: s["id"] for s in machine["states"]} | {s["label"].lower(): s["id"] for s in machine["states"] if s.get("label")}
-    events, visits = run["events"], run["states"]
-    out, steps, keys = folder / BUILT, [], set()
+
+    def state(visit, step):
+        if not (found := visit and states.get(visit["name"].lower())):
+            raise Problem(f"Step {step!r} is in state {visit['name'] if visit else 'none'!r}, and the plan has no such state. "
+                          "Name each state with proofreel state <state id>.")
+        return found
+    out, steps = folder / BUILT, []
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
-    marks = [e for e in events if e["kind"] in ("step", "state")]
-    for n, e in enumerate(marks):
-        if e["kind"] != "step":
-            continue
-        visit = next((v for v in reversed(visits) if v["t"] <= e["t"]), None)
-        state = visit and states.get(visit["name"].lower())
-        if not state:
-            raise Problem(f"Step {e['text']!r} is in state {visit['name'] if visit else 'none'!r}, and the plan has no such state. "
-                          "Name each state with proofreel state <state id>.")
-        until = next((m["t"] for m in marks[n + 1:]), float("inf"))
-        within = [x for x in events if e["t"] <= x["t"] < until]
-        verdicts = [x["ok"] for x in within if x["kind"] in ("check", "wait") and "ok" in x]
-        shot = next((x["shot"] for x in reversed(within) if x.get("shot")), None)
-        key = f"{state}/{re.sub(r'[^a-z0-9]+', '-', e['text'].lower()).strip('-') or 'step'}"
-        while key in keys:
-            key += "-2"
-        keys.add(key)
-        step = {"key": key, "caption": e["text"], "ok": all(verdicts) if verdicts else None, "states": [state]}
-        if shot and (session / shot).is_file():
-            name = f"{key.replace('/', '-')}.jpg"
-            shutil.copy(session / shot, out / name)
+    for s in review.steps(run, state):
+        step = {"key": s["key"], "caption": s["caption"], "ok": s["ok"], "states": [s["state"]]}
+        if s["shot"] and (session / s["shot"]).is_file():
+            name = f"{s['key'].replace('/', '-')}.jpg"
+            shutil.copy(session / s["shot"], out / name)
             step["img"] = f"{BUILT}/{name}"
         steps.append(step)
     if not steps:
