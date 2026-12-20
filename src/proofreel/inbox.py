@@ -8,6 +8,7 @@ says what changed since the run before (changes.py).
 
 import contextlib
 import fcntl
+import hashlib
 import hmac
 import http.server
 import json
@@ -34,6 +35,8 @@ PORT = 8790
 POLL = 1
 HOLD = 10
 KEEP_MAX = 500 << 20
+# How many finished items the page shows. The page asks for its items every two seconds, so they cannot grow for ever.
+SHOWN = 50
 MAX_BODY = 1 << 18
 MAX_COMMENTS = 50
 MAX_COMMENT = 2000
@@ -412,6 +415,20 @@ def done(item):
     return item["decision"]["at"] if item.get("decision") and item.get("picked") else None
 
 
+def recent():
+    """The items the page shows: each one that waits for the person or the agent, and the last SHOWN finished ones."""
+    every = items()
+    finished = sorted((i for i in every if done(i) is not None), key=done)
+    old = {i["id"] for i in finished[:-SHOWN]}
+    return [i for i in every if i["id"] not in old]
+
+
+def version():
+    """A tag that changes when an item is added, changed, or deleted. It reads no item."""
+    files = sorted((e.name, e.stat().st_mtime_ns, e.inode()) for e in os.scandir(FOLDER) if e.name.endswith(".json"))
+    return f'"{hashlib.sha256(repr(files).encode()).hexdigest()[:32]}"'
+
+
 def stale(days):
     """The items whose page copy can go: done over `days` days ago (at least 1)."""
     cutoff = time.time() - max(days, 1) * 86400
@@ -517,7 +534,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/":
             return self.send(200, document(self.server.secret), "text/html; charset=utf-8")
         if path == "/items":
-            return self.reply(200, [public(i) for i in items()])
+            # The tag comes first: an item that changes after it is sent again at the next request, never missed.
+            tag = version()
+            if self.headers.get("If-None-Match") == tag:
+                return self.send(304, ETag=tag)
+            return self.send(200, json.dumps([public(i) for i in recent()]), "application/json", ETag=tag)
         if match := re.fullmatch(r"/item/([a-z0-9-]+)/(.+)", path):
             return self.serve_file(*match.groups(), query)
         self.send(404, "Not found.")

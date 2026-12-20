@@ -42,7 +42,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Where a comment points, for the person: what was picked and the point in its picture.
 const spot = a => [a.label || a.tag || "The page", a.x !== undefined && a.y !== undefined ? `x ${a.x}, y ${a.y}` : ""].filter(Boolean).join(" · ");
 
-let screen = "list", list = [], seen = "", drawn = "", view = "waiting", selected = null, mode = null, typed = "", planTold = null;
+let screen = "list", list = [], tag = "", drawn = "", sending = "", view = "waiting", selected = null, mode = null, typed = "", planTold = null;
 // Comment mode: on or off, the open comment (a new pick, or a saved one by its number), and the list of comments.
 let commenting = false, draft = null, notesOpen = false;
 const drafts = {};
@@ -50,10 +50,12 @@ const drafts = {};
 const live = () => list.filter(i => !i.superseded_by);
 const shown = () => view === "waiting" ? live().filter(i => !i.decision) : live().filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
 const stateOf = i => i ? `${i.id} ${!!i.decision} ${!!i.picked} ${holding(i)} ${!!i.cleaned}` : "";
+const onTheirWay = () => list.filter(holding).map(i => i.id).join(" ");
 const current = () => shown().find(i => i.id === selected);
 const frame = () => mainEl.querySelector("iframe");
 
 function renderQueue() {
+  sending = onTheirWay();
   document.querySelectorAll(".seg button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.view === view));
     b.querySelector(".n").textContent = live().filter(i => !!i.decision === (b.dataset.view === "sent")).length;
@@ -320,15 +322,15 @@ async function undo(i) {
 }
 
 async function refresh() {
-  const text = await (await fetch("/items", { cache: "no-store" })).text();
-  const changed = text !== seen;
-  if (changed) { seen = text; list = JSON.parse(text); }
+  const answer = await fetch("/items", { cache: "no-store", headers: tag ? { "If-None-Match": tag } : {} });
+  const changed = answer.status !== 304;
+  if (changed) { list = await answer.json(); tag = answer.headers.get("ETag"); }
   // The person reads an item that a newer run replaced: show the newer run.
   for (let i; (i = list.find(x => x.id === selected)) && i.superseded_by;) selected = i.superseded_by;
   if (!current()) selected = (shown()[0] || {}).id;
   if (stateOf(current()) !== drawn) renderItem();
   else {
-    renderQueue();
+    if (changed || onTheirWay() !== sending) renderQueue();
     // WHY: comments may change from another device; draw them again, but keep a box that is open.
     if (changed && !mode && !notesOpen) renderBar(current());
     if (changed) tell();
