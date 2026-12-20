@@ -1,0 +1,1 @@
+- **Fix:** the inbox page got slower with each item. It asked for every item every two seconds and drew the whole queue again. Now it gets what waits, each decision that no agent has read, and the last 50 finished items, and only when an item changed. `proofreel inbox list --all` still shows every item.

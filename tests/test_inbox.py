@@ -1,3 +1,4 @@
+import contextlib
 import urllib.request
 import http.client
 import json
@@ -219,6 +220,36 @@ def test_the_server_shows_the_page_the_queue_and_the_item_files(box, running):
     assert request(running, "GET", f"/item/{item['id']}/index.html", Range="bytes=0-4") == (206, b"<!doc")
     with urllib.request.urlopen(f"http://127.0.0.1:{running.server_port}/item/{item['id']}/index.html") as answer:
         assert answer.headers["Content-Security-Policy"] == "sandbox allow-scripts"
+
+
+def test_the_page_gets_what_still_waits_and_only_the_latest_of_the_rest(box, running, monkeypatch):
+    monkeypatch.setattr(inbox, "SHOWN", 2)
+    read = [inbox.decide(queued(box)["id"], "approve") for _ in range(4)]
+    for age, item in enumerate(read):
+        inbox.pick(item)
+        inbox.save({**inbox.load(item["id"]), "decision": {**item["decision"], "at": 1000 - age}})
+    unread = inbox.decide(queued(box)["id"], "approve")
+    inbox.save({**unread, "decision": {**unread["decision"], "at": 1}})
+    waits = queued(box)
+    shown = {i["id"] for i in json.loads(request(running, "GET", "/items")[1])}
+    assert shown == {read[0]["id"], read[1]["id"], unread["id"], waits["id"]}
+    assert len(inbox.items()) == 6
+
+
+def test_an_unchanged_queue_is_not_sent_again(box, running):
+    item = queued(box)
+
+    def ask(tag=""):
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", running.server_port, timeout=5)) as connection:
+            connection.request("GET", "/items", headers={"If-None-Match": tag} if tag else {})
+            answer = connection.getresponse()
+            return answer.status, answer.headers["ETag"], answer.read()
+    status, tag, data = ask()
+    assert status == 200 and len(json.loads(data)) == 1
+    assert ask(tag) == (304, tag, b"")
+    inbox.decide(item["id"], "approve")
+    status, newer, data = ask(tag)
+    assert status == 200 and newer != tag and json.loads(data)[0]["decision"]
 
 
 def test_files_outside_the_item_folder_and_a_foreign_host_are_refused(box, running):
@@ -507,6 +538,30 @@ def test_a_queue_longer_than_the_screen_scrolls_and_keeps_each_row_whole(box, ru
         heights = json.loads(web.call("Runtime.evaluate", expression=rows, returnByValue=True)["result"]["value"])
     # WHY: the queue is a flex column, and rows that could shrink were squeezed to one cut line when the list was longer than the screen.
     assert len(heights) == 20 and min(heights) == max(heights) >= 50, heights
+
+
+def test_the_queue_is_drawn_again_only_when_an_item_changed(box, running, browser):
+    queued(box)
+    rows = "document.querySelectorAll('.queue .row').length"
+    marked = "document.querySelectorAll('.queue .row[data-mark]').length"
+    read = lambda js: web.call("Runtime.evaluate", expression=js, returnByValue=True)["result"].get("value")
+    polls = "performance.getEntriesByType('resource').filter(e => e.name.endsWith('/items')).length"
+
+    def until(js, want):
+        deadline = time.time() + 10
+        while read(js) < want:
+            assert time.time() < deadline, js
+            time.sleep(0.1)
+
+    with screen.connect(browser["screen"]) as web:
+        web.open(f"http://127.0.0.1:{running.server_port}/")
+        until(rows, 1)
+        read("document.querySelector('.queue .row').dataset.mark = '1'")
+        until(polls, read(polls) + 2)
+        assert read(marked) == 1
+        queued(box)
+        until(rows, 2)
+        assert read(marked) == 0
 
 
 def test_a_sent_item_whose_page_is_cleaned_up_while_it_is_open_says_so(box, running, browser):

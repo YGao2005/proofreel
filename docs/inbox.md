@@ -91,7 +91,8 @@ A decision goes to the agent 10 seconds after you press the button. Until the ag
 the item waits again. After the agent reads it, tell the agent the change yourself.
 
 The inbox keeps a copy of each page (up to 500 MB) and every decision. Sent shows the page next to what you sent, so
-a later run in the same folder does not change it.
+a later run in the same folder does not change it. The page shows what waits, each decision that no agent has read, and
+the last 50 finished items; `proofreel inbox list --all` shows them all.
 
 ## Cleanup
 
