@@ -363,6 +363,7 @@ def test_the_person_presses_needs_work_and_the_item_has_the_decision(box, runnin
         while not inbox.load(item["id"]).get("decision") and time.time() < deadline:
             time.sleep(0.1)
         assert inbox.load(item["id"])["decision"]["text"] == "Needs work: Fix the title"
+        assert screen.wait_for(web, "Undo", 5)
         web.click(*screen.center(screen.matches(web.lines(), "Undo")[-1]))
         assert screen.wait_for(web, "waits again", 5)
     assert not inbox.load(item["id"]).get("decision")
