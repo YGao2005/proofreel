@@ -136,25 +136,36 @@ def _frame(job):
     return scene.render(canvas, now, video).tobytes()
 
 
-def sound(folder, events, length):
-    """The ffmpeg inputs and options that put what the app said into the video, each line from its start to its end."""
+def sounds(folder, events):
+    """The events with a sound file, each of which must be there: a video never goes silent without saying so."""
     said = [e for e in events if e.get("sound")]
-    if not said:
-        return [], []
     if gone := [e["sound"] for e in said if not (folder / e["sound"]).is_file()]:
         raise Problem(f"The sound of this run is not there: {', '.join(gone)}.")
+    return said
+
+
+def add_sound(folder, said, length):
+    """Put what the app said into the finished video, each line from its start to its end. This is a pass of its own, so
+    the sound never waits in ffmpeg for frames that are still being drawn: ffmpeg 8.0.1 stopped there in CI."""
+    silent, path = folder / "silent.mp4", folder / "session.mp4"
+    path.replace(silent)
     cut = [f"[{n}:a]atrim=0:{max(0.01, e.get('end', length) - e['t']):.3f},adelay={max(0, round(e['t'] * 1000))}:all=1[a{n}]"
            for n, e in enumerate(said, 1)]
-    mix = "".join(f"[a{n}]" for n in range(1, len(said) + 1)) + f"amix=inputs={len(said)}:normalize=0,apad[out]"
-    return ([part for e in said for part in ("-i", str(folder / e["sound"]))],
-            ["-filter_complex", ";".join([*cut, mix]), "-map", "0:v", "-map", "[out]", "-c:a", "aac", "-b:a", "96k",
-             "-t", f"{length:.3f}"])
+    mix = "".join(f"[a{n}]" for n in range(1, len(said) + 1))
+    mix += f"amix=inputs={len(said)}:normalize=0,apad=whole_dur={length:.3f},atrim=0:{length:.3f}[out]"
+    done = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-i", str(silent), *(part for e in said for part in ("-i", str(folder / e["sound"]))),
+         "-filter_complex", ";".join([*cut, mix]), "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac", "-b:a", "96k",
+         "-movflags", "+faststart", str(path)])
+    if done.returncode:
+        raise Problem("ffmpeg could not add the sound")
+    silent.unlink()
 
 
-def encoder(path, size, crf, inputs=(), options=()):
+def encoder(path, size, crf):
     return subprocess.Popen(
         ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
-         "-r", str(FPS), "-i", "-", *inputs, *options, "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-tune", "animation",
+         "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-tune", "animation",
          "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
 
 
@@ -165,7 +176,8 @@ def video(folder, events, frames, times, start, end, framed, width, crf, target)
     screen_w = first.width / INSET if framed else first.width
     out_w = even(width or min(1920, max(1280, screen_w)))
     out_size = (out_w, even(out_w * first.height / first.width))
-    if any(e.get("sound") for e in events):
+    said = sounds(folder, events)
+    if said:
         plan = real_time(end)
     else:
         plan = fit(spans(screen_changes(frames, times, start), events), end, target,
@@ -182,7 +194,7 @@ def video(folder, events, frames, times, start, end, framed, width, crf, target)
             if not camera or view[1:] != camera[-1][1:] or n + 3 >= len(plan):
                 camera.append(view)
     jobs = [(max(0, bisect_right(real, now) - 1), now, n / FPS) for n, (now, _) in enumerate(plan)]
-    ffmpeg = encoder(folder / "session.mp4", out_size, crf, *sound(folder, events, len(plan) / FPS))
+    ffmpeg = encoder(folder / "session.mp4", out_size, crf)
     workers = max(1, min(8, (os.cpu_count() or 2) - 1))
     with multiprocessing.get_context("spawn").Pool(workers, _init, (frames, first.size, out_size, events, framed,
                                                                    nows)) as pool:
@@ -191,6 +203,8 @@ def video(folder, events, frames, times, start, end, framed, width, crf, target)
     ffmpeg.stdin.close()
     if ffmpeg.wait():
         raise Problem("ffmpeg failed")
+    if said:
+        add_sound(folder, said, len(plan) / FPS)
     (folder / "session-wide.mp4").unlink(missing_ok=True)
     poster = Image.open(frames[len(frames) // 2]).convert("RGB")
     poster.thumbnail((1280, 1280))
