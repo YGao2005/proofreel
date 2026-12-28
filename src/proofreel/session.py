@@ -4,6 +4,8 @@
   events.jsonl  one event per line: {"t", "end"?, "kind", "text", "x"?, "y"?, "x2"?, "y2"?, "ok"?, "detail"?}.
                 [t, end] is when the action affected the screen: a click's press; the first and last key of type,
                 key, hold, and tap; a drag's press and release; a wait's or check's first look and its verdict.
+                A say is a line that the app spoke, with "sound": its sound file, a path in this folder. It ends when the
+                app stopped it, which can be before the end of the file.
   frames/*.jpg  the screen, in name order
   times.txt     "<request> <arrival>": the unix times when each frame was asked for and when it came (see shown)
   screen.txt    "<width> <height>": the pixel space of event x and y (frames may be smaller)
@@ -25,10 +27,10 @@ VERSION = 2
 POINTER = {"click", "double", "right", "move", "drag"}
 CAMERA = {"click", "double", "right", "drag", "type"}
 RING = {"click", "double", "right", "drag"}
-CHIP = {"click", "double", "right", "drag", "type", "key", "hold", "tap", "open", "wait", "check"}
+CHIP = {"click", "double", "right", "drag", "type", "key", "hold", "tap", "open", "say", "wait", "check"}
 VERDICT = {"wait", "check"}
-ACTS = CHIP - VERDICT
-ROW = {"state", "step", "note", "wait", "check"}
+ACTS = CHIP - VERDICT - {"say"}
+ROW = {"state", "step", "note", "say", "wait", "check"}
 HIDDEN = {"move"}
 CLICK_LEAD = 0.3
 

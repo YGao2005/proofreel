@@ -16,7 +16,7 @@ from bisect import bisect_left, bisect_right
 from PIL import Image, ImageChops, ImageStat
 
 from . import Problem, draw, latency, metrics, page
-from .motion import FPS, HOLD, Camera, Clock, Pointer, fit, spans, video_at
+from .motion import FPS, HOLD, Camera, Clock, Pointer, fit, real_time, spans, video_at
 from .session import ACTS, CHIP, RING, VERDICT, Session, path_line
 
 CHANGED = 1.5
@@ -136,10 +136,25 @@ def _frame(job):
     return scene.render(canvas, now, video).tobytes()
 
 
-def encoder(path, size, crf):
+def sound(folder, events, length):
+    """The ffmpeg inputs and options that put what the app said into the video, each line from its start to its end."""
+    said = [e for e in events if e.get("sound")]
+    if not said:
+        return [], []
+    if gone := [e["sound"] for e in said if not (folder / e["sound"]).is_file()]:
+        raise Problem(f"The sound of this run is not there: {', '.join(gone)}.")
+    cut = [f"[{n}:a]atrim=0:{max(0.01, e.get('end', length) - e['t']):.3f},adelay={max(0, round(e['t'] * 1000))}:all=1[a{n}]"
+           for n, e in enumerate(said, 1)]
+    mix = "".join(f"[a{n}]" for n in range(1, len(said) + 1)) + f"amix=inputs={len(said)}:normalize=0,apad[out]"
+    return ([part for e in said for part in ("-i", str(folder / e["sound"]))],
+            ["-filter_complex", ";".join([*cut, mix]), "-map", "0:v", "-map", "[out]", "-c:a", "aac", "-b:a", "96k",
+             "-t", f"{length:.3f}"])
+
+
+def encoder(path, size, crf, inputs=(), options=()):
     return subprocess.Popen(
         ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
-         "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-tune", "animation",
+         "-r", str(FPS), "-i", "-", *inputs, *options, "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-tune", "animation",
          "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
 
 
@@ -150,8 +165,11 @@ def video(folder, events, frames, times, start, end, framed, width, crf, target)
     screen_w = first.width / INSET if framed else first.width
     out_w = even(width or min(1920, max(1280, screen_w)))
     out_size = (out_w, even(out_w * first.height / first.width))
-    plan = fit(spans(screen_changes(frames, times, start), events), end, target,
-               holds=[e["t"] for e in events if e["kind"] in RING])
+    if any(e.get("sound") for e in events):
+        plan = real_time(end)
+    else:
+        plan = fit(spans(screen_changes(frames, times, start), events), end, target,
+                   holds=[e["t"] for e in events if e["kind"] in RING])
     nows = [now for now, _ in plan]
     scene = Scene(first.size, out_size, events, framed, nows)
     real = [t - start for t in times]
@@ -164,7 +182,7 @@ def video(folder, events, frames, times, start, end, framed, width, crf, target)
             if not camera or view[1:] != camera[-1][1:] or n + 3 >= len(plan):
                 camera.append(view)
     jobs = [(max(0, bisect_right(real, now) - 1), now, n / FPS) for n, (now, _) in enumerate(plan)]
-    ffmpeg = encoder(folder / "session.mp4", out_size, crf)
+    ffmpeg = encoder(folder / "session.mp4", out_size, crf, *sound(folder, events, len(plan) / FPS))
     workers = max(1, min(8, (os.cpu_count() or 2) - 1))
     with multiprocessing.get_context("spawn").Pool(workers, _init, (frames, first.size, out_size, events, framed,
                                                                    nows)) as pool:

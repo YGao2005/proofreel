@@ -181,3 +181,44 @@ def test_a_click_holds_the_screen_from_before_its_press_while_its_ring_plays():
     assert all(scene.rings(n / FPS) for n in held[1:])
     assert clock.video(1.0) == pytest.approx(held[0] / FPS, abs=1.5 / FPS)
     assert clock.video(1.0004) == pytest.approx(held[0] / FPS, abs=1.5 / FPS)
+
+
+def talk(folder, *lines, seconds=30):
+    """A session of a still screen where the app says each line: (start, end, length of the sound file)."""
+    (folder / "frames").mkdir(parents=True)
+    Image.new("RGB", (160, 100), "white").save(folder / "frames" / "000000.jpg")
+    Image.new("RGB", (160, 100), "white").save(folder / "frames" / "000001.jpg")
+    (folder / "times.txt").write_text(f"1000 1000\n{1000 + seconds} {1000 + seconds}\n")
+    (folder / "session.json").write_text(json.dumps({"version": 2, "title": "Talk"}))
+    session = render.Session(folder)
+    for n, (start, end, length) in enumerate(lines):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=440:r=24000", "-t", str(length),
+                        str(folder / f"{n}.wav")], check=True)
+        session.log("say", f"Line {n}", 1000 + start, 1000 + end, sound=f"{n}.wav")
+    return folder
+
+
+def loudness(video, start, length=0.5):
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(start), "-t", str(length), "-i", str(video), "-vn",
+                          "-ac", "1", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    samples = memoryview(raw).cast("h")
+    return max(map(abs, samples), default=0)
+
+
+def test_a_run_with_sound_plays_at_real_speed_with_each_line_where_it_was_said(tmp_path):
+    folder = talk(tmp_path / "talk", (2, 4, 2), (20, 21, 5))
+    render.render(folder, width=320)
+    run = json.loads((folder / "run.json").read_text())
+    assert run["sound"] is True
+    assert abs(run["length"] - run["real"]) < 0.1 and run["real"] >= 30
+    video = folder / "session.mp4"
+    assert loudness(video, 0.5) < 100 < 1000 < loudness(video, 2.5)
+    assert loudness(video, 10) < 100 < 1000 < loudness(video, 20.3)
+    assert loudness(video, 22) < 100, "a line that was cut off stops when it was cut off"
+
+
+def test_a_run_whose_sound_file_is_gone_is_a_problem_and_never_a_silent_video(tmp_path):
+    folder = talk(tmp_path / "talk", (2, 4, 2))
+    (folder / "0.wav").unlink()
+    with pytest.raises(render.Problem, match="0.wav"):
+        render.render(folder, width=320)

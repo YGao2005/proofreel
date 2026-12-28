@@ -81,6 +81,11 @@ def fit(spans_, end, target=None, fps=FPS, holds=()):
     return frames
 
 
+def real_time(end, fps=FPS):
+    """The plan of a run with sound: every frame at 1x with no holds, so what the app said stays in step."""
+    return [(n / fps, 1.0) for n in range(math.ceil(end * fps))]
+
+
 def timeline(spans_, end, fps=FPS, fast=FAST, base=1.0, holds=()):
     """The real time shown in each video frame, and its speed. Speed ramps, so a jump to FAST is never a cut.
 
