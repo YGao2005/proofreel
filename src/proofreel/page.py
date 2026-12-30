@@ -47,7 +47,7 @@ def run_data(folder, info, events, length, real, clock, camera, measured=None):
     return {"version": VERSION, "id": folder.name, "title": info.get("title") or folder.name,
             "about": info.get("about", ""), "error": info.get("error", ""), "verdict": verdict(info, events),
             "meta": [m for m in meta if m], "base": "", "length": round(length, 2), "real": round(real, 2),
-            "overlay": True, "camera": camera,
+            "overlay": True, "camera": camera, "sound": any(e.get("sound") for e in events),
             "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(started)) if started else
             (info.get("meta") or {}).get("", ""), "clock": clock.knots,
             "states": visits(events, info.get("error", ""), round(real, 2)),

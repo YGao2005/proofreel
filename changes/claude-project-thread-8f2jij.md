@@ -1,0 +1,1 @@
+- **Sound:** a run whose events say what the app spoke (`proofreel event say "<line>" --sound <file> --t <start> --end <end>`) gets a video with that sound, at real speed, so a person can judge the pace of a voice app. A sound file that is not there stops the render. See docs/how-it-works.md.

@@ -101,8 +101,8 @@ function render() {
   app.replaceChildren();
   document.title = r.title;
   const recorded = r.video !== false;
-  const video = $("video", recorded ? { playsinline: "", muted: "", preload: "metadata", poster: r.base + "poster.jpg", src: r.base + "session.mp4" } : {});
-  video.muted = true;
+  const video = $("video", recorded ? { playsinline: "", preload: "metadata", poster: r.base + "poster.jpg", src: r.base + "session.mp4" } : {});
+  video.muted = !r.sound;
   const readoutPill = $("span", { class: "pill live", hidden: "" });
   const overlay = r.overlay ? $("div", { class: "overlay", "aria-hidden": "true" },
     $("div", { class: "top" }, $("span", { class: "pill clock" }), $("span", { class: "pill state" }), $("span", { class: "pill speed" })),
@@ -163,7 +163,7 @@ function render() {
     ["N", "Next failure"], ["Esc", "Close a tab or unpin a state"]];
   const help = $("details", { class: "help" }, $("summary", { class: "btn tool icon-only", "aria-label": "About this video", title: "About this video" }, icon("help")),
     $("div", { class: "pop" },
-      $("p", { text: `Recorded from the screen as the agent drove it. Blue rings are clicks. The video is sped up to about 30 s; a badge shows the speed (up to ${fastest(r)}x with no change on the screen). The clock is real time.` }),
+      $("p", { text: `Recorded from the screen as the agent drove it. Blue rings are clicks. ${r.sound ? "The video plays at real speed, with what the app said." : `The video is sped up to about 30 s; a badge shows the speed (up to ${fastest(r)}x with no change on the screen). The clock is real time.`}` }),
       $("dl", {}, ...shortcuts.flatMap(([k, what]) => [$("dt", { text: k }), $("dd", { text: what })]))));
   const tracks = metricTracks(r, readoutPill, seek);
   const flow = flowPanel(r, seek);

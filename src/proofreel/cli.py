@@ -37,7 +37,7 @@
                                                         run, the last S seconds, or the part since the last step.
   stats [session] [--json] [--all]                      What the probes measured, in a few lines.
   probes                                                The probes, where they run, and what they can see.
-  event <kind> <text> [--x X --y Y] [--ok|--fail] [--detail D] [--t T --end E]   Log what another tool did.
+  event <kind> <text> [--x X --y Y] [--ok|--fail] [--detail D] [--t T --end E] [--sound F]   Log what another tool did.
   shot <png>                                            Save the screen.
   run <flow> [--set NAME=VALUE]                         Run a flow file: one proofreel command per line. A line
                                                         `condition <name>` refuses a run VM whose state lacks it, or
@@ -520,6 +520,7 @@ def parser():
     s.add_argument("--detail")
     s.add_argument("--t", type=float, help="when it happened (unix seconds); default now")
     s.add_argument("--end", type=float, help="when it ended, for an action that takes time")
+    s.add_argument("--sound", help="say: the sound file of the line, a path in the session folder")
     s = sub.add_parser("run")
     s.add_argument("flow")
     s.add_argument("--set", action="append", default=[])
@@ -738,7 +739,7 @@ def command(argv):
         case "stop": return stop(plain=a.plain, width=a.width, keep_frames=a.keep_frames)
         case "state" | "step" | "note": return log(a.command, a.text)
         case "event":
-            fields = {k: v for k, v in (("x", a.x), ("y", a.y), ("ok", a.ok), ("detail", a.detail)) if v is not None}
+            fields = {k: v for k, v in (("x", a.x), ("y", a.y), ("ok", a.ok), ("detail", a.detail), ("sound", a.sound)) if v is not None}
             if a.kind == "check":
                 fields["reported"] = True
             return log(a.kind, a.text, a.t, a.end, **fields)

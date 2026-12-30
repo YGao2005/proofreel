@@ -16,7 +16,7 @@ from bisect import bisect_left, bisect_right
 from PIL import Image, ImageChops, ImageStat
 
 from . import Problem, draw, latency, metrics, page
-from .motion import FPS, HOLD, Camera, Clock, Pointer, fit, spans, video_at
+from .motion import FPS, HOLD, Camera, Clock, Pointer, fit, real_time, spans, video_at
 from .session import ACTS, CHIP, RING, VERDICT, Session, path_line
 
 CHANGED = 1.5
@@ -136,6 +136,32 @@ def _frame(job):
     return scene.render(canvas, now, video).tobytes()
 
 
+def sounds(folder, events):
+    """The events with a sound file, each of which must be there: a video never goes silent without saying so."""
+    said = [e for e in events if e.get("sound")]
+    if gone := [e["sound"] for e in said if not (folder / e["sound"]).is_file()]:
+        raise Problem(f"The sound of this run is not there: {', '.join(gone)}.")
+    return said
+
+
+def add_sound(folder, said, length):
+    """Put what the app said into the finished video, each line from its start to its end. This is a pass of its own, so
+    the sound never waits in ffmpeg for frames that are still being drawn: ffmpeg 8.0.1 stopped there in CI."""
+    silent, path = folder / "silent.mp4", folder / "session.mp4"
+    path.replace(silent)
+    cut = [f"[{n}:a]atrim=0:{max(0.01, e.get('end', length) - e['t']):.3f},adelay={max(0, round(e['t'] * 1000))}:all=1[a{n}]"
+           for n, e in enumerate(said, 1)]
+    mix = "".join(f"[a{n}]" for n in range(1, len(said) + 1))
+    mix += f"amix=inputs={len(said)}:normalize=0,apad=whole_dur={length:.3f},atrim=0:{length:.3f}[out]"
+    done = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-i", str(silent), *(part for e in said for part in ("-i", str(folder / e["sound"]))),
+         "-filter_complex", ";".join([*cut, mix]), "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac", "-b:a", "96k",
+         "-movflags", "+faststart", str(path)])
+    if done.returncode:
+        raise Problem("ffmpeg could not add the sound")
+    silent.unlink()
+
+
 def encoder(path, size, crf):
     return subprocess.Popen(
         ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
@@ -150,8 +176,12 @@ def video(folder, events, frames, times, start, end, framed, width, crf, target)
     screen_w = first.width / INSET if framed else first.width
     out_w = even(width or min(1920, max(1280, screen_w)))
     out_size = (out_w, even(out_w * first.height / first.width))
-    plan = fit(spans(screen_changes(frames, times, start), events), end, target,
-               holds=[e["t"] for e in events if e["kind"] in RING])
+    said = sounds(folder, events)
+    if said:
+        plan = real_time(end)
+    else:
+        plan = fit(spans(screen_changes(frames, times, start), events), end, target,
+                   holds=[e["t"] for e in events if e["kind"] in RING])
     nows = [now for now, _ in plan]
     scene = Scene(first.size, out_size, events, framed, nows)
     real = [t - start for t in times]
@@ -173,6 +203,8 @@ def video(folder, events, frames, times, start, end, framed, width, crf, target)
     ffmpeg.stdin.close()
     if ffmpeg.wait():
         raise Problem("ffmpeg failed")
+    if said:
+        add_sound(folder, said, len(plan) / FPS)
     (folder / "session-wide.mp4").unlink(missing_ok=True)
     poster = Image.open(frames[len(frames) // 2]).convert("RGB")
     poster.thumbnail((1280, 1280))

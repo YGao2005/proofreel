@@ -12,6 +12,9 @@
   change plays faster than 8x (up to 96x), so a long stall costs seconds of video. Only time with no change plays that
   fast: a wait for the screen stays at 3x (7.5x in a long session), so a long wait stays in the video, and a run with
   many actions can stay over its target.
+- **A run with sound plays at real speed.** When the app speaks, log each line as a `say` event with its sound file.
+  The video then has the sound, and it is not sped up, so a person can judge the pace. proofreel does not listen: the
+  tool that drives the app gives it the sound files.
 
 ## Screens it can record
 
@@ -25,7 +28,7 @@ Any tool can write this folder and then run `proofreel render <dir>`. `src/proof
 | File | Content |
 |---|---|
 | `session.json` | `{"version": 2, "title", "about", "meta": {label: value}, "error", "app", "conditions", "os", "run", "started"}` |
-| `events.jsonl` | one event on each line: `{"t", "end", "kind", "text", "x", "y", "x2", "y2", "ok", "detail"}`, in unix seconds. `[t, end]` is when the action affected the screen: a click's press, the first and last key of `type`, `key`, `hold`, and `tap`, a drag's press and release, and a `wait`'s or `check`'s first look and its verdict. `end` is left out when the event has no length. The kinds are `state`, `step`, `note`, `click`, `double`, `right`, `move`, `drag`, `type`, `key`, `hold`, `tap`, `open`, `wait`, and `check` |
+| `events.jsonl` | one event on each line: `{"t", "end", "kind", "text", "x", "y", "x2", "y2", "ok", "detail", "sound"}`, in unix seconds. `[t, end]` is when the action affected the screen: a click's press, the first and last key of `type`, `key`, `hold`, and `tap`, a drag's press and release, and a `wait`'s or `check`'s first look and its verdict. `end` is left out when the event has no length. The kinds are `state`, `step`, `note`, `click`, `double`, `right`, `move`, `drag`, `type`, `key`, `hold`, `tap`, `open`, `say`, `wait`, and `check`. `sound` is the sound file of a `say`, a path in the folder; `end` is when the app stopped the line |
 | `metrics/<probe>.jsonl` | what each probe printed, one measure on each line, with `a`: the unix time it arrived |
 | `metrics/probes.json` | each probe's status (`ok`, `unavailable`, `silent`, `failed`), its note, and how many lines it kept and dropped |
 | `reports/` | the crash and hang reports of a macOS run VM |
