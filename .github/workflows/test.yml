@@ -36,5 +36,5 @@ jobs:
             !${{ runner.temp }}/pytest/*current/**
           if-no-files-found: ignore
           retention-days: 7
-      - run: node --check src/proofreel/page.js && node --check src/proofreel/machine.js && node --check src/proofreel/tracks.js && node --check src/proofreel/verdict.js && node --check src/proofreel/comment.js && node --check src/proofreel/inbox.js
+      - run: node --check src/proofreel/page.js && node --check src/proofreel/machine.js && node --check src/proofreel/tracks.js && node --check src/proofreel/verdict.js && node --check src/proofreel/comment.js && node --check src/proofreel/inbox.js && node --check src/proofreel/camera.js && node --check src/proofreel/appmap.js
       - run: node --test tests/js/*.test.js

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>/*TITLE*/</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>/*TOKENS*/
+/*CSS*/</style>
+<div class="canvas" id="canvas"><div class="world" id="world"></div></div>
+<header class="top">
+  <nav class="flows" id="flows" aria-label="Flows"></nav>
+  <label class="find"><span class="sr">Find a screen or a button</span><input id="find" type="search" placeholder="Find a screen or a button" autocomplete="off"></label>
+  <button type="button" class="btn" id="gaps" aria-expanded="false"></button>
+  <button type="button" class="btn" id="fit">Fit all</button>
+</header>
+<aside class="panel" id="missing" aria-label="What this map does not show" hidden></aside>
+<section class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Screen" hidden></section>
+<div class="sr" role="status" aria-live="polite" id="live"></div>
+<script type="application/json" id="map">/*DATA*/</script>
+<script type="application/json" id="marks">/*MARKS*/</script>
+<script>/*CAMERA*/</script>
+<script>/*APP*/</script>

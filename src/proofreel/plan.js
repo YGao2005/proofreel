@@ -352,7 +352,7 @@
       if (txt) { lbl = el("g", { class: "el" }); lbl.append(el("text", { x: gm.lx, y: gm.ly, "text-anchor": gm.anchor || "middle" }, txt)); layers.lbl.append(lbl); }
       edgeEls.set(e.key, { path, lbl, e });
     }
-    applyCam(); paint();
+    camera.apply(); paint();
   }
   function badge(id, text, cls = "badge") {
     const g = nodeEls.get(id), p = L.pos.get(id); if (!g || !p) return;
@@ -401,26 +401,16 @@
       sub.innerHTML = `${n} states${open ? ` · <tspan class="open">${open} for you</tspan>` : ""}`;
     }
   }
-  const cv = $("#canvas"), cam = { x: 0, y: 0, k: 1 };
-  const applyCam = () => { world.setAttribute("transform", `translate(${cam.x},${cam.y}) scale(${cam.k})`); svg.classList.toggle("far", cam.k < 0.42); };
-  let tid = 0;
-  const tween = (to, ms = 440) => {
-    const from = { ...cam }, t0 = performance.now(), id = ++tid;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) ms = 0;
-    const step = now => { if (id !== tid) return; const f = ms ? Math.min(1, (now - t0) / ms) : 1, e = 1 - Math.pow(1 - f, 3);
-      cam.x = from.x + (to.x - from.x) * e; cam.y = from.y + (to.y - from.y) * e; cam.k = from.k + (to.k - from.k) * e; applyCam(); if (f < 1) requestAnimationFrame(step); };
-    requestAnimationFrame(step);
-  };
   const free = () => {
     const narrow = innerWidth < 760, r = $("#side").getBoundingClientRect(), l = 0;
     return { x: l + 12, y: 64, w: (narrow ? innerWidth : r.left) - l - 24, h: (narrow ? innerHeight * 0.5 : innerHeight) - 76 };
   };
-  const center = (cx, cy, k, ms) => { const f = free(); tween({ k, x: f.x + f.w / 2 - cx * k, y: f.y + f.h / 2 - cy * k }, ms); };
-  const fitBox = (b, pad = 32, maxK = 1.1, ms) => { const f = free(), k = Math.max(0.12, Math.min(maxK, (f.w - 2 * pad) / b.w, (f.h - 2 * pad) / b.h)); center(b.x + b.w / 2, b.y + b.h / 2, k, ms); };
+  const camera = Camera($("#canvas"), ({ x, y, k }) => { world.setAttribute("transform", `translate(${x},${y}) scale(${k})`); svg.classList.toggle("far", k < 0.42); }, free);
+  const { cam, center, fitBox } = camera;
   const fitAll = ms => fitBox({ x: -24, y: L.Y0, w: L.W + 48, h: L.H - L.Y0 }, 20, 1.1, ms);
   const open = () => { const f = free(), k = Math.min(1, (f.w - 40) / (L.W + 48), (f.h - 40) / (L.H - L.Y0));
     if (k >= 0.5) return fitAll(0);
-    const kk = Math.max(0.5, Math.min(0.75, (f.h - 40) / (L.H - L.Y0))); cam.k = kk; cam.x = f.x + 16 + 24 * kk; cam.y = f.y + f.h / 2 - ((L.Y0 + L.H) / 2) * kk; applyCam(); };
+    const kk = Math.max(0.5, Math.min(0.75, (f.h - 40) / (L.H - L.Y0))); cam.k = kk; cam.x = f.x + 16 + 24 * kk; cam.y = f.y + f.h / 2 - ((L.Y0 + L.H) / 2) * kk; camera.apply(); };
   const fitIds = ids => { const ps = [...new Set(ids.map(rep))].map(id => L.pos.get(id)).filter(Boolean); if (!ps.length) return;
     const x = Math.min(...ps.map(p => p.x)), y = Math.min(...ps.map(p => p.y)); fitBox({ x, y, w: Math.max(...ps.map(p => p.x + p.w)) - x, h: Math.max(...ps.map(p => p.y + p.h)) - y }, 60, 1, 480); };
   const follow = id => {
@@ -428,33 +418,6 @@
     const f = free(), k = Math.max(cam.k, 0.9), sx = p.x * k + cam.x, sy = p.y * k + cam.y;
     if (k !== cam.k || sx < f.x + 20 || sy < f.y + 20 || sx + p.w * k > f.x + f.w - 20 || sy + p.h * k > f.y + f.h - 20) center(p.x + p.w / 2, p.y + p.h / 2, k, 480);
   };
-  let drag = null, dragged = false;
-  const pointers = new Map();
-  cv.addEventListener("pointerdown", e => {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; dragged = false; }
-    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; drag = { pinch: Math.hypot(a.x - b.x, a.y - b.y), k: cam.k, cx: cam.x, cy: cam.y, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; dragged = true; }
-  });
-  cv.addEventListener("pointermove", e => {
-    if (!drag || !pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (drag.pinch && pointers.size === 2) {
-      tid++; const [a, b] = [...pointers.values()], k = Math.min(3, Math.max(0.12, drag.k * Math.hypot(a.x - b.x, a.y - b.y) / drag.pinch));
-      cam.x = drag.mx - (drag.mx - drag.cx) * (k / drag.k); cam.y = drag.my - (drag.my - drag.cy) * (k / drag.k); cam.k = k; applyCam(); return;
-    }
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!dragged && Math.hypot(dx, dy) > 4) { dragged = true; tid++; cv.classList.add("dragging"); cv.setPointerCapture(e.pointerId); }
-    if (dragged) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; applyCam(); }
-  });
-  const up = e => { pointers.delete(e.pointerId); if (!pointers.size) { drag = null; cv.classList.remove("dragging"); } };
-  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-  const zoomAt = (mx, my, k) => { k = Math.min(3, Math.max(0.12, k)); cam.x = mx - (mx - cam.x) * (k / cam.k); cam.y = my - (my - cam.y) * (k / cam.k); cam.k = k; applyCam(); };
-  cv.addEventListener("wheel", e => {
-    e.preventDefault(); tid++;
-    const pinch = e.ctrlKey || e.metaKey, mouse = e.deltaMode !== 0 || (Math.abs(e.deltaY) >= 50 && e.deltaX === 0 && Number.isInteger(e.deltaY));
-    if (pinch || mouse) zoomAt(e.clientX, e.clientY, cam.k * Math.exp(-e.deltaY * (pinch ? 0.01 : 0.0018)));
-    else { cam.x -= e.deltaX; cam.y -= e.deltaY; applyCam(); }
-  }, { passive: false });
   const setEdges = on => { if (state.edges === on) return; state.edges = on; layout(); render(); if (state.sel) follow(state.sel); };
   const hit = t => {
     if (t.closest("[data-edges]")) return setEdges(true);
@@ -464,7 +427,7 @@
     if (state.flow) { const i = state.flow.steps.findIndex(s => rep(s) === id); if (i >= 0) return goStep(i); closeFlow(false); }
     select(id);
   };
-  svg.addEventListener("click", e => { if (dragged) { dragged = false; return; } hit(e.target); });
+  svg.addEventListener("click", e => { if (!camera.tookDrag()) hit(e.target); });
   svg.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hit(e.target); } });
   $("#fit").addEventListener("click", () => fitAll(420));
   const cropRO = new ResizeObserver(es => es.forEach(e => {

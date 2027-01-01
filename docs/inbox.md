@@ -138,6 +138,7 @@ The list of waiting items opens first. Tap an item to read it. The decision butt
 |---|---|
 | `inbox add <page or folder> [--title T] [--from NAME] [--pr N] [--on-approve TEXT] [--flow KEY]` | Queue a page, or a plan folder. Prints the item id. `--flow`: see [Runs of one flow](#runs-of-one-flow). |
 | `inbox supersede <old id> --by <new id>` | Replace a waiting item with a newer one by hand. |
+| `inbox app <map folder>` | Show the app as it is now in the App tab. See [The map of the app](app-map.md). |
 | `inbox wait <id> [--timeout S]` | Wait for the decision, print it, and exit (exit 2 on timeout, 3 when a newer run replaced the item). |
 | `inbox check [--here]` | Print the decisions that no agent has read (`--here`: this repo and branch). |
 | `inbox list [--all]` | Print the items and the open host names (`--all`: also the replaced items). |

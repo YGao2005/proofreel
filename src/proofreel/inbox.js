@@ -42,13 +42,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Where a comment points, for the person: what was picked and the point in its picture.
 const spot = a => [a.label || a.tag || "The page", a.x !== undefined && a.y !== undefined ? `x ${a.x}, y ${a.y}` : ""].filter(Boolean).join(" · ");
 
-let screen = "list", list = [], tag = "", drawn = "", sending = "", view = "waiting", selected = null, mode = null, typed = "", planTold = null;
+let screen = "list", list = [], apps = [], appDrawn = "", tag = "", drawn = "", sending = "", view = "waiting", selected = null, mode = null, typed = "", planTold = null;
 // Comment mode: on or off, the open comment (a new pick, or a saved one by its number), and the list of comments.
 let commenting = false, draft = null, notesOpen = false;
 const drafts = {};
 // A replaced item left the queue: a newer run of its flow took its place.
 const live = () => list.filter(i => !i.superseded_by);
-const shown = () => view === "waiting" ? live().filter(i => !i.decision) : live().filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
+const shown = () => view === "app" ? [] : view === "waiting" ? live().filter(i => !i.decision) : live().filter(i => i.decision).sort((a, b) => b.decision.at - a.decision.at);
 const stateOf = i => i ? `${i.id} ${!!i.decision} ${!!i.picked} ${holding(i)} ${!!i.cleaned}` : "";
 const onTheirWay = () => list.filter(holding).map(i => i.id).join(" ");
 const current = () => shown().find(i => i.id === selected);
@@ -58,12 +58,16 @@ function renderQueue() {
   sending = onTheirWay();
   document.querySelectorAll(".seg button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.view === view));
+    if (b.dataset.view === "app") { b.hidden = !apps.length; return; }
     b.querySelector(".n").textContent = live().filter(i => !!i.decision === (b.dataset.view === "sent")).length;
   });
   const rows = shown();
   el("#count").textContent = view === "waiting" ? rows.length : "";
   railEl.replaceChildren(...rows.map(i => h("button", { type: "button", "aria-current": String(i.id === selected), "aria-label": i.title, title: `${i.title}\n${i.from}`,
     onclick: () => select(i.id) }, (i.from || "?")[0].toUpperCase(), h("span", { class: `dot ${i.decision ? delivery(i)[1] : (VERDICT[i.verdict] || [])[1] || ""}` }))));
+  el("#open-app").hidden = !apps.length;
+  el("#open-app").setAttribute("aria-pressed", String(view === "app"));
+  if (view === "app") { queueEl.replaceChildren(...apps.map(appRow)); return; }
   if (!rows.length) { queueEl.replaceChildren(h("p", { class: "none", text: view === "waiting" ? "Nothing waits for you." : "No decisions sent yet." })); return; }
   queueEl.replaceChildren(...rows.map(i => {
     const [label, css] = i.decision ? DECIDED[i.decision.verdict] : i.kind === "plan" ? PLAN : VERDICT[i.verdict] || [];
@@ -83,7 +87,37 @@ function select(id) {
   renderItem();
 }
 
+// The current app: its map fills the page, and the bar says which version it shows and how old that is.
+const appRow = a => h("button", { type: "button", class: "row", "aria-current": String(a.id === (selectedApp() || {}).id), onclick: () => { selected = a.id; drawer.hidden = true; showScreen("item"); renderItem(); } },
+  h("span", { class: "title", text: a.title }), h("span", { class: "sub" }, h("span", { class: "fold", text: plural(a.screens, "screen") }), h("span", { class: "when mono", text: stamp(a.recorded) })));
+const selectedApp = () => apps.find(a => a.id === selected) || apps[0];
+const age = a => a.behind === null ? ["Can't tell if this is current", "warn"] : a.behind ? [`${plural(a.behind, "change")} to the app since`, "warn"] : ["Up to date", "ok"];
+function renderApp() {
+  const a = selectedApp();
+  drawn = ""; commenting = false; notesOpen = false; mode = null;
+  renderQueue();
+  renderBar(null);
+  if (!a) return;
+  const [said, css] = age(a), where = a.branch ? a.branch.split("/").pop() : "";
+  barEl.querySelector(".who").replaceChildren(h("b", { text: `${a.title} now` }), h("span", { class: `chip ${css}`, text: said }),
+    h("span", { class: "fold wide", text: `${plural(a.screens, "screen")}, recorded ${stamp(a.recorded)} from ${[where, a.commit.slice(0, 9)].filter(Boolean).join(" at ")}` }),
+    ...(a.line ? [h("span", { class: "fold wide", text: `Since the map before: ${a.line}` })] : []));
+  if (appDrawn === a.url && frame()) return;
+  appDrawn = a.url;
+  mainEl.replaceChildren(h("iframe", { sandbox: "allow-scripts", src: a.url, title: `${a.title} now` }));
+}
+async function refreshApps() {
+  const answer = await fetch("/apps", { cache: "no-store" });
+  if (!answer.ok) return;
+  const next = await answer.json();
+  if (JSON.stringify(next) === JSON.stringify(apps)) return;
+  apps = next;
+  view === "app" ? renderApp() : renderQueue();
+}
+
 function renderItem() {
+  if (view === "app") return renderApp();
+  appDrawn = "";
   const i = current();
   drawn = stateOf(i);
   closeDraft(false);
@@ -327,7 +361,7 @@ async function refresh() {
   if (changed) { list = await answer.json(); tag = answer.headers.get("ETag"); }
   // The person reads an item that a newer run replaced: show the newer run.
   for (let i; (i = list.find(x => x.id === selected)) && i.superseded_by;) selected = i.superseded_by;
-  if (!current()) selected = (shown()[0] || {}).id;
+  if (view !== "app" && !current()) selected = (shown()[0] || {}).id;
   if (stateOf(current()) !== drawn) renderItem();
   else {
     if (changed || onTheirWay() !== sending) renderQueue();
@@ -367,6 +401,7 @@ function escape() {
 
 document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => { view = b.dataset.view; selected = (shown()[0] || {}).id; mode = null; renderItem(); }));
 showScreen("list");
+el("#open-app").addEventListener("click", () => { view = view === "app" ? "waiting" : "app"; selected = null; mode = null; drawer.hidden = true; if (view !== "app") selected = (shown()[0] || {}).id; renderItem(); });
 openBtn.addEventListener("click", () => { drawer.hidden = !drawer.hidden; openBtn.setAttribute("aria-expanded", String(!drawer.hidden)); });
 document.addEventListener("keydown", ev => {
   if (ev.target.closest("textarea, input") || ev.metaKey || ev.ctrlKey || ev.altKey) {
@@ -383,3 +418,6 @@ document.addEventListener("keydown", ev => {
 const tick = () => refresh().catch(() => {});
 tick();
 setInterval(tick, 2000);
+const tickApps = () => refreshApps().catch(() => {});
+tickApps();
+setInterval(tickApps, 30000);
