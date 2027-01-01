@@ -21,9 +21,9 @@ body { overflow: hidden; }
 .band { position: absolute; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-2); }
 .band > h2 { position: absolute; left: 32px; top: 26px; margin: 0; font: 600 26px/1.2 var(--sans); white-space: nowrap; }
 .band > p { position: absolute; left: 32px; top: 62px; margin: 0; color: var(--fg-2); font-size: 15px; white-space: nowrap; }
-.band > .big { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; font: 600 var(--big)/1 var(--sans); white-space: nowrap; opacity: 0; pointer-events: none; }
+.big { position: absolute; z-index: 2; transform: translateY(-50%); padding: .35em .6em; border-radius: .4em; background: var(--fg-1); color: var(--bg); font: 600 var(--big)/1 var(--sans); white-space: nowrap; opacity: 0; pointer-events: none; }
 .world.far .big { opacity: 1; }
-.world.far .card, .world.far .press, .world.far .wires { opacity: .25; }
+.world.far .press { opacity: 0; }
 .band.proposed { border: 1.5px dashed var(--new); background: var(--new-bg); }
 .wires { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; fill: none; }
 .wires path { stroke: var(--line-strong); stroke-width: 2; }

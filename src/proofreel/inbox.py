@@ -641,10 +641,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(200, public(item))
 
 
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 256  # A map page asks for all its pictures at once.
+
+
 def server(port=PORT):
     """The inbox server, bound to this machine only. Problem when the port is taken."""
     try:
-        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd = Server(("127.0.0.1", port), Handler)
     except OSError as error:
         raise Problem(f"The inbox port {port} is in use ({error.strerror}). Is the inbox running? `proofreel inbox stop` ends it.") from None
     httpd.secret, httpd.daemon_threads, httpd.hosts = token(), True, hosts()

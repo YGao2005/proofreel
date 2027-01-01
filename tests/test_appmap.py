@@ -150,3 +150,22 @@ def test_a_person_walks_the_map_by_its_buttons_and_sees_a_proposal_beside_the_ap
     tab.wait_for_timeout(2500)
     assert page.locator(".hint").is_visible()
     assert not errors
+
+
+def test_a_flow_with_many_screens_stays_large_enough_to_see_and_no_card_hides_another(box, served, chrome):
+    many = [screen(f"row-{n}", f"Row {n}", "white", [], image="plan.png", **{"from": "home", "press": "Row"}) for n in range(36)]
+
+    def add(found):
+        found["screens"] += many
+    inbox.show_app(broken(box / "map", add))
+    tab = chrome.new_page(viewport={"width": 1440, "height": 900})
+    tab.goto(served)
+    tab.get_by_role("button", name="Current app").first.click()
+    cards = tab.frame_locator("main iframe").locator(".card")
+    cards.nth(36).wait_for()
+    tab.wait_for_timeout(300)
+    boxes = [cards.nth(n).bounding_box() for n in range(cards.count())]
+    assert min(b["width"] for b in boxes) > 60
+    assert all(b["x"] >= 0 and b["x"] + b["width"] <= 1440 and b["y"] >= 0 and b["y"] + b["height"] <= 900 for b in boxes)
+    assert not any(a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"] and a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"]
+                   for n, a in enumerate(boxes) for b in boxes[n + 1:])

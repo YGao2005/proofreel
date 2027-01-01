@@ -17,46 +17,67 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const proposalsFor = id => PROPOSALS.filter(p => p.screens?.includes(id));
 const box = (node, { x, y, w, h }) => { Object.assign(node.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` }); return node; };
 
-// Each flow is a band: a screen stands one column right of the screen it was first reached from.
+// Each flow is a band: a screen stands right of the screen it was first reached from, and screens that lead no further share a grid.
+function arrange(flow) {
+  const mine = M.screens.filter(s => s.flow === flow.id), ids = new Set(mine.map(s => s.id)), at = new Map(), wires = [];
+  const kids = id => mine.filter(s => s.from === id && s.id !== id && !at.has(s.id));
+  const tall = s => Math.min(CARD.most, Math.round(CARD.w * s.h / s.w)) + CARD.name;
+  const put = (s, x, y) => { at.set(s.id, { x, y, w: CARD.w, h: tall(s) }); return y + tall(s) + GAP.y; };
+  const step = CARD.w + GAP.x;
+  const place = (list, x, top) => {
+    const ends = list.filter(s => !kids(s.id).length), across = ends.length > 3 ? Math.ceil(Math.sqrt(ends.length)) : 1;
+    for (let n = 0; n < ends.length; n += across) top = Math.max(...ends.slice(n, n + across).map((s, c) => put(s, x + c * step, top)));
+    for (const s of list) {
+      if (at.has(s.id)) continue;
+      const below = put(s, x, top), next = kids(s.id);
+      wires.push(...next.map(kid => [s.id, kid.id, kid.press]));
+      top = Math.max(below, place(next, x + step, top));
+    }
+    return top;
+  };
+  const roots = mine.filter(s => s.id === flow.start || !ids.has(s.from));
+  let below = place(roots, BAND.side, BAND.top);
+  for (const s of mine) if (!at.has(s.id)) below = place([s], BAND.side, below);
+  return { flow, n: mine.length, at, wires, w: Math.max(...[...at.values()].map(b => b.x + b.w)) + BAND.side, h: below - GAP.y + BAND.bottom };
+}
+// Bands stand in rows. The row width is the one that shows the whole map largest in this window.
+function rows(boxes, wide) {
+  let x = 0, y = 0, deep = 0, w = 0;
+  const spots = boxes.map(b => {
+    if (x && x + b.w > wide) { x = 0; y += deep + BAND.apart; deep = 0; }
+    const spot = { x, y, w: b.w, h: b.h };
+    x += b.w + BAND.apart; deep = Math.max(deep, b.h); w = Math.max(w, spot.x + b.w);
+    return spot;
+  });
+  return { spots, w, h: y + deep };
+}
 function layout() {
-  const at = new Map(), bands = [], wires = [];
-  let y = 0;
-  for (const flow of M.flows) {
-    const mine = M.screens.filter(s => s.flow === flow.id), ids = new Set(mine.map(s => s.id));
-    const kids = id => mine.filter(s => s.from === id && s.id !== id);
-    const tall = s => Math.min(CARD.most, Math.round(CARD.w * s.h / s.w)) + CARD.name;
-    let next = y + BAND.top, right = 0;
-    const place = (s, depth, top) => {
-      if (at.has(s.id)) return top;
-      const spot = { x: BAND.side + depth * (CARD.w + GAP.x), y: top, w: CARD.w, h: tall(s) };
-      at.set(s.id, spot);
-      right = Math.max(right, spot.x + spot.w);
-      let below = top;
-      for (const kid of kids(s.id)) if (!at.has(kid.id)) { wires.push([s.id, kid.id, kid.press]); below = place(kid, depth + 1, below); }
-      return Math.max(below, top + spot.h + GAP.y);
-    };
-    const roots = [SCREENS.get(flow.start), ...mine.filter(s => !ids.has(s.from))].filter(s => s.flow === flow.id);
-    for (const s of [...roots, ...mine]) if (!at.has(s.id)) next = place(s, 0, next);
-    bands.push({ flow, n: mine.length, box: { x: 0, y, w: right + BAND.side, h: next - GAP.y + BAND.bottom - y } });
-    y = next - GAP.y + BAND.bottom + BAND.apart;
-  }
-  const proposed = PROPOSALS.length ? { x: 0, y, w: 2 * BAND.side + PROPOSALS.length * (CARD.w + GAP.y) - GAP.y, h: BAND.top + CARD.name + 120 + BAND.bottom } : null;
-  return { at, bands, wires, proposed, w: Math.max(...bands.map(b => b.box.w), proposed?.w || 0), h: proposed ? y + proposed.h : y - BAND.apart };
+  const made = M.flows.map(arrange), boxes = [...made];
+  if (PROPOSALS.length) boxes.push({ w: 2 * BAND.side + PROPOSALS.length * (CARD.w + GAP.y) - GAP.y, h: BAND.top + CARD.name + 120 + BAND.bottom });
+  const size = r => Math.max(r.w / innerWidth, r.h / (innerHeight - 52));
+  const widths = boxes.flatMap((_, from) => boxes.slice(from).map((_, n) => boxes.slice(from, from + n + 1).reduce((sum, b) => sum + b.w + BAND.apart, 0)));
+  const { spots, w, h } = widths.map(wide => rows(boxes, wide)).reduce((best, r) => size(r) < size(best) ? r : best);
+  const at = new Map(made.flatMap((b, n) => [...b.at].map(([id, spot]) => [id, { ...spot, x: spot.x + spots[n].x, y: spot.y + spots[n].y }])));
+  return { at, w, h, wires: made.flatMap(b => b.wires), bands: made.map((b, n) => ({ flow: b.flow, n: b.n, box: spots[n] })), proposed: PROPOSALS.length ? spots.at(-1) : null };
 }
 const L = layout(), world = $("#world");
 
 function wire([from, to]) {
   const a = L.at.get(from), b = L.at.get(to), path = document.createElementNS(SVG, "path");
-  const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, x1 = a.x + a.w, mid = b.x - 24;
-  path.setAttribute("d", `M${x1} ${y1}H${mid}V${y2}H${b.x - 3}M${b.x - 11} ${y2 - 6}L${b.x - 3} ${y2}L${b.x - 11} ${y2 + 6}`);
+  const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, x1 = a.x + a.w, mid = b.x - 24, lane = x1 + GAP.x - 24;
+  // To a later column of a grid, the line runs in the space above the row, so no card hides it.
+  const over = mid > lane ? `H${lane}V${b.y - GAP.y / 2}` : "";
+  path.setAttribute("d", `M${x1} ${y1}${over}H${mid}V${y2}H${b.x - 3}M${b.x - 11} ${y2 - 6}L${b.x - 3} ${y2}L${b.x - 11} ${y2 + 6}`);
   path.dataset.from = from;
   path.dataset.to = to;
   return path;
 }
 
+const name = (text, b) => Object.assign(h("b", { class: "big", text, "aria-hidden": "true" }), { style: `left:${b.x}px;top:${b.y}px` });
+
 function draw() {
   for (const { flow, n, box: b } of L.bands)
-    world.append(box(h("div", { class: "band" }, h("h2", { text: flow.title }), h("p", { text: [plural(n, "screen"), flow.about].filter(Boolean).join(" · ") }), h("b", { class: "big", text: flow.title })), b));
+    world.append(box(h("div", { class: "band" }, h("h2", { text: flow.title }), h("p", { text: [plural(n, "screen"), flow.about].filter(Boolean).join(" · ") })), b), name(flow.title, b));
   const wires = document.createElementNS(SVG, "svg");
   wires.setAttribute("class", "wires");
   wires.append(...L.wires.map(wire));
@@ -75,14 +96,14 @@ function draw() {
     if (press) world.append(Object.assign(h("span", { class: "press", text: press, title: press }), { style: `left:${b.x - 24 - 66}px;top:${b.y + b.h / 2}px` }));
   }
   if (!L.proposed) return;
-  world.append(box(h("div", { class: "band proposed" }, h("h2", { text: "Proposed, not in the app" }), h("p", { text: "Designs to review. Open one next to the screen it would change." }), h("b", { class: "big", text: "Proposed" })), L.proposed));
+  world.append(box(h("div", { class: "band proposed" }, h("h2", { text: "Proposed, not in the app" }), h("p", { text: "Designs to review. Open one next to the screen it would change." })), L.proposed), name("Proposed", L.proposed));
   PROPOSALS.forEach((p, n) => world.append(box(h("button", { type: "button", class: "card proposal", "aria-label": `Open the proposal ${p.title}`, onclick: () => pick(() => compare(p)) },
     h("span", { class: "shot" }, h("span", { class: "say", text: p.about || "" })), h("span", { class: "name" }, h("span", { text: p.title, title: p.title }))),
-    { x: BAND.side + n * (CARD.w + GAP.y), y: L.proposed.y + BAND.top, w: CARD.w, h: 120 + CARD.name })));
+    { x: L.proposed.x + BAND.side + n * (CARD.w + GAP.y), y: L.proposed.y + BAND.top, w: CARD.w, h: 120 + CARD.name })));
 }
 const heat = id => document.querySelectorAll(".wires path").forEach(p => p.classList.toggle("hot", id !== null && (p.dataset.from === id || p.dataset.to === id)));
 
-const camera = Camera($("#canvas"), ({ x, y, k }) => { world.style.transform = `translate(${x}px, ${y}px) scale(${k})`; world.style.setProperty("--big", `${22 / k}px`); world.classList.toggle("far", k < 0.3); },
+const camera = Camera($("#canvas"), ({ x, y, k }) => { world.style.transform = `translate(${x}px, ${y}px) scale(${k})`; world.style.setProperty("--big", `${14 / k}px`); world.classList.toggle("far", k < 0.3); },
   () => ({ x: 0, y: 52, w: innerWidth, h: innerHeight - 52 }));
 // A card that gets the keyboard moves into view.
 world.addEventListener("focusin", ev => {
