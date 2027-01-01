@@ -488,6 +488,7 @@ def test_the_plan_page_saves_a_pick_and_a_note_through_the_inbox_and_the_inbox_o
         assert time.time() < deadline, "The pick did not reach the inbox."
         time.sleep(0.05)
     plan.locator('textarea[data-note="decision:d-formats"]').fill("Keep the menu short.")
+    tab.wait_for_function("id => JSON.stringify(drafts[id] || {}).includes('Keep the menu short.')", arg=item["id"])
     tab.click("button[aria-label='Approve']")
     tab.wait_for_selector(".toast")
     decided = inbox.load(item["id"])
