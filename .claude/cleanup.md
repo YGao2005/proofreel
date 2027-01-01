@@ -26,6 +26,8 @@ Files in `src/proofreel/`. Grep by job before you add a helper.
 | The review page, its run data, and a run's verdict (`verdict`) | `page.py` |
 | The review video, its time and camera | `render.py`, `motion.py` |
 | The review inbox: queue, decisions, server | `inbox.py` |
+| The map of an app as it is now: its format, page, and age | `appmap.py` |
+| The open canvas of a plan and of an app map: drag, zoom, moves | `camera.js` |
 | A plan's folder and page, and its design gates | `plan.py`, `plan_check.py` |
 | Flow files, and many flows in one review | `flow.py`, `suite.py` |
 | Saved VM states and the run VM | `vm.py` (backends `tart.py`, `qemu.py`) |

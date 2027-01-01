@@ -229,6 +229,11 @@ def stats_only(run):
     return {**run, "metrics": {**run["metrics"], "series": [metrics.stats_only(s) for s in run["metrics"]["series"]]}}
 
 
+def tokens():
+    """The colors, sizes, and base rules that the review page, the inbox, and the app map share."""
+    return ASSETS.joinpath("page.css").read_text().split("\n.wrap {", 1)[0]
+
+
 def atomic(path, text):
     """Write the whole file or nothing: a reader never sees half of it."""
     temp = path.with_suffix(path.suffix + ".tmp")

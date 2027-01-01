@@ -4,6 +4,9 @@ An item is one JSON file in ~/.proofreel/inbox. `add` queues a proof page or a p
 decides in the inbox page, which a small server on 127.0.0.1 shows. `wait` and `check` read the decision from the file,
 so they need no server. An item with a flow key replaces the waiting item of the same flow, repo, and branch, and
 says what changed since the run before (changes.py).
+
+Next to the queue, the inbox shows the map of each app as it is now (appmap.py). A map takes no decision: a newer one
+replaces it.
 """
 
 import contextlib
@@ -28,7 +31,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import HOME, Problem, __version__, changes, page, plan, plan_check, session
+from . import HOME, Problem, __version__, appmap, changes, page, plan, plan_check, session
 
 FOLDER = HOME / "inbox"
 PORT = 8790
@@ -215,6 +218,42 @@ def keep_plan(folder, id):
         shutil.copytree(folder / plan.BUILT, copy / plan.BUILT)
     page.atomic(copy / "index.html", plan.page(copy, "inbox"))
     return copy / "index.html"
+
+
+def map_folder():
+    return FOLDER / "apps"
+
+
+def show_app(folder):
+    """Show a map folder as the current app, in place of the map of the same id. Returns its record."""
+    folder = Path(folder).resolve()
+    found = appmap.load(folder)
+    with locked():
+        old = next((a for a in apps() if a["id"] == found["id"]), None)
+        before = Path(old["page"]).parent if old else None
+        body = appmap.page(folder, before)
+        copy = map_folder() / f"{found['id']}-{secrets.token_hex(4)}"
+        shutil.copytree(folder, copy)
+        page.atomic(copy / "index.html", body)
+        since = changes.between(appmap.steps(before), appmap.steps(copy)) if before else None
+        record = {**{k: found.get(k) for k in ("id", "title", "commit", "recorded", "repo", "branch", "watch")},
+                  "screens": len(found["screens"]), "page": str(copy / "index.html"), "line": since["line"] if since else ""}
+        page.atomic(map_folder() / f"{found['id']}.json", json.dumps(record))
+        if before:
+            shutil.rmtree(before)
+    return record
+
+
+def apps():
+    """The record of each map the inbox shows."""
+    return sorted((json.loads(p.read_text()) for p in map_folder().glob("*.json")), key=lambda a: a["title"])
+
+
+def public_app(app):
+    """A map as the inbox page gets it: with how many changes the app got after it was recorded."""
+    folder = Path(app["page"]).parent.name
+    return {**{k: app[k] for k in ("id", "title", "commit", "recorded", "branch", "screens", "line")},
+            "behind": appmap.lag(app), "url": f"/app/{folder}/index.html"}
 
 
 def machine_of(item):
@@ -478,7 +517,6 @@ def token():
 
 def document(secret):
     """The inbox page: the design tokens and base rules of the review page, the inbox's own styles and markup, and its script."""
-    tokens = ASSETS.joinpath("page.css").read_text().split("\n.wrap {", 1)[0]
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -486,7 +524,7 @@ def document(secret):
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="inbox-token" content="{secret}">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<style>{tokens}</style>
+<style>{page.tokens()}</style>
 {ASSETS.joinpath('inbox.html').read_text()}
 <script>{ASSETS.joinpath('inbox.js').read_text()}</script>
 """
@@ -539,15 +577,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.headers.get("If-None-Match") == tag:
                 return self.send(304, ETag=tag)
             return self.send(200, json.dumps([public(i) for i in recent()]), "application/json", ETag=tag)
+        if path == "/apps":
+            return self.send(200, json.dumps([public_app(a) for a in apps()]), "application/json")
         if match := re.fullmatch(r"/item/([a-z0-9-]+)/(.+)", path):
-            return self.serve_file(*match.groups(), query)
+            try:
+                return self.serve_file(Path(load(match[1])["page"]), match[2], query)
+            except Problem:
+                return self.send(404, "Not found.")
+        if match := re.fullmatch(r"/app/([a-z0-9-]+)/(.+)", path):
+            return self.serve_file(map_folder() / match[1] / "index.html", match[2])
         self.send(404, "Not found.")
 
-    def serve_file(self, id, name, query=""):
-        try:
-            page_file = Path(load(id)["page"])
-        except Problem:
-            return self.send(404, "Not found.")
+    def serve_file(self, page_file, name, query=""):
         folder = page_file.parent.resolve()
         file = (folder / unquote(name)).resolve()
         if not file.is_relative_to(folder) or not file.is_file():

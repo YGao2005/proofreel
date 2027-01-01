@@ -108,7 +108,7 @@ def page(folder, store=""):
     parts = {
         "TITLE": html.escape(machine.get("review_title") or f"{brand} plan review"), "BRAND": html.escape(brand),
         "STORE": '<meta name="proofreel-store" content="inbox">' if store == "inbox" else "",
-        "CSS": ASSETS.joinpath("plan.css").read_text(), "KIT": ASSETS.joinpath("plan-kit.js").read_text(),
+        "CSS": ASSETS.joinpath("plan.css").read_text(), "CAMERA": ASSETS.joinpath("camera.js").read_text(), "KIT": ASSETS.joinpath("plan-kit.js").read_text(),
         "APP": ASSETS.joinpath("plan.js").read_text(),
         "DATA": js(machine),
         "SCREENS": read(folder, "screens.js"), "DECISIONS": read(folder, "decisions.js"),

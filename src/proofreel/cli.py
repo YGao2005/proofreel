@@ -55,6 +55,8 @@
                                                         in this repo and branch, and show what changed since the
                                                         run before.
   inbox supersede <old id> --by <new id>                Replace a waiting item with a newer one by hand.
+  inbox app <map folder>                                Show a map of the app as it is now in the Current app tab, in
+                                                        place of the map before it. The format: docs/app-map.md.
   inbox wait <id> [--timeout S] | check [--here] | list [--all] | serve [--also HOST]... | stop
                                                         `wait` blocks until the person decides, then prints the
                                                         decision (exit 2 on timeout, 3 when a newer run replaced
@@ -339,14 +341,19 @@ def plan_command(a):
 
 def inbox_command(a):
     from . import cleanup, inbox
-    if a.action in ("add", "wait", "supersede") and not a.target:
-        raise Problem(f"inbox {a.action} needs {'a review folder, plan folder, or HTML page' if a.action == 'add' else 'an item id'}.")
+    needs = {"add": "a review folder, plan folder, or HTML page", "app": "a map folder", "wait": "an item id", "supersede": "an item id"}
+    if a.action in needs and not a.target:
+        raise Problem(f"inbox {a.action} needs {needs[a.action]}.")
     match a.action:
         case "add":
             item = inbox.add(a.target, a.title, a.source, a.pr, a.on_approve, a.flow)
             inbox.ensure_server()
             cleanup.auto()
             print(f"Added {item['id']}{since(item)}. The person decides at {inbox.url()}.\nNow run: proofreel inbox wait {item['id']}")
+        case "app":
+            app = inbox.show_app(a.target)
+            inbox.ensure_server()
+            print(f"{app['title']} now: {app['screens']} screens{', ' + app['line'] if app['line'] else ''}. See Current app at {inbox.url()}.")
         case "supersede":
             if not a.by:
                 raise Problem("inbox supersede needs --by <new id>.")
@@ -545,8 +552,8 @@ def parser():
     s.add_argument("session")
     s.add_argument("--out", required=True, help="the review folder; keep it the same for every run of this journey")
     s = sub.add_parser("inbox", help="the review inbox: queue a page, wait for the person's decision")
-    s.add_argument("action", nargs="?", default="list", choices=["add", "wait", "check", "list", "supersede", "serve", "stop"])
-    s.add_argument("target", nargs="?", help="add: the review folder, HTML page, or plan folder; wait: the item id; supersede: the old item id")
+    s.add_argument("action", nargs="?", default="list", choices=["add", "wait", "check", "list", "supersede", "serve", "stop", "app"])
+    s.add_argument("target", nargs="?", help="add: the review folder, HTML page, or plan folder; app: the map folder; wait: the item id; supersede: the old item id")
     s.add_argument("--title")
     s.add_argument("--from", dest="source", default="", help="your session or agent name")
     s.add_argument("--pr", type=int)
